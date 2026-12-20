@@ -293,11 +293,15 @@ jobs:
   verify-deployment:
     name: Verify Hugging Face deployment
     needs: validate
-    # PRs verify the deployed base in parallel with browser tests. Main verifies
+    # PRs verify the last successful main deployment in their base history.
+    # A failed main CI run may never have deployed. Main verifies
     # the new deployment immediately after its upload, in the deploy job above.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 7
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Checkout verification code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -305,11 +309,22 @@ jobs:
           path: verification
           persist-credentials: false
 
-      # On PRs verify the already-deployed base, not unmerged application changes.
-      - name: Checkout the expected main revision and LFS files
+      - name: Resolve the last successful deployment in the PR base history
+        id: deployed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+        run: >-
+          python3 verification/.github/scripts/deployed_revision.py
+          --github-repository "$GITHUB_REPOSITORY"
+          --base-commit "$BASE_COMMIT"
+
+      # Use independently recorded GitHub deployment evidence, then verify every
+      # deployed byte against that checkout. Never accept the Space marker alone.
+      - name: Checkout the successfully deployed main revision and LFS files
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ steps.deployed.outputs.commit }}
           path: deployed-source
           lfs: true
           persist-credentials: false
@@ -321,7 +336,7 @@ jobs:
 
       - name: Verify deployed files, revision, and application health
         env:
-          EXPECTED_COMMIT: ${{ github.event.pull_request.base.sha || github.sha }}
+          EXPECTED_COMMIT: ${{ steps.deployed.outputs.commit }}
         run: |
           python verification/.github/scripts/verify_hf_deployment.py \
             --source-dir deployed-source \

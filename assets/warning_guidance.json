@@ -1,0 +1,331 @@
+{
+  "source_url": "https://robert.readthedocs.io/en/latest/CheckML/score.html#list-of-warnings",
+  "source_sha256": "972b02356174ec337f5968de4ed972c9190a7919dbe78df2d4f90404555ef739",
+  "warnings": [
+    {
+      "name": "Failing required tests (Section B.1)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Severe.** The flawed-model score is negative and at least one applicable VERIFY test is marked FAILED. A trivial or deliberately degraded model competes too closely with the original, weakening evidence that meaningful relationships were learned.",
+      "actions": "Inspect the failed y-mean, y-shuffle, onehot, or cluster test. Check leakage, descriptor informativeness, and response quality; address the underlying issue and repeat VERIFY.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "CV MCC is zero (Section B.1)",
+      "problem_type": "Classification",
+      "explanation": "**Severe.** The original model's CV MCC is exactly zero. Each applicable flawed-model test receives a -2 penalty, regardless of the baseline's result. Tests marked N/A remain unscored.",
+      "actions": "Inspect class-specific predictions and the confusion matrices. Check whether the model only predicts the majority class, and improve predictive ability before interpreting consistency or stability scores as evidence of model quality.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Overfitting observed between train and validation (Section B.4)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Severe.** The train/validation comparison scores 0/2. Out-of-fold RMSE is much worse than the training fit, or training MCC substantially exceeds validation MCC. Training performance therefore overstates predictive ability.",
+      "actions": "Reduce model complexity, increase appropriate regularization, and check for leakage or duplicates. Select parameters within CV and repeat the standardized evaluation.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Inconsistent results between CV and test (Section B.5)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Severe.** The CV/test consistency score is 0/2. Regression test error is much larger than CV error, or classification CV and test MCC differ substantially. The CV result may not represent performance on held-out data.",
+      "actions": "Compare coverage and errors across the CV and test pools. Check data consistency and leakage, improve representative coverage, and rerun the standard protocol.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Very uneven class distribution (Section C)",
+      "problem_type": "Classification",
+      "explanation": "**Severe.** The largest class contains more than three times as many observations as the smallest. A classifier can favor the majority class while performing poorly on underrepresented classes.",
+      "actions": "Collect representative minority-class observations and inspect per-class errors and the confusion matrix. If using class weights or resampling, apply them within training folds only.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Some tests are close to the thresholds (Section B.1)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Moderate.** The flawed-model score is negative without any test marked FAILED: at least one test is UNCLEAR (15-30% degradation), or PASSED but with less than 45% degradation, which still incurs a small penalty. The model's advantage over simple or degraded predictions is therefore uncertain.",
+      "actions": "Review each applicable VERIFY result and its margin from the thresholds. Improve informative descriptors or data coverage and check whether the advantage persists after reevaluation.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "A simpler MVL model performs similarly (Section B.1), consider trying MVL with the same descriptors",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** VERIFY places the multivariate linear (MVL) baseline within its 15% similarity band relative to the selected model. The additional complexity has no clear predictive advantage in this comparison.",
+      "actions": "Fit MVL with the same descriptors and compare validation results, interpretability, and intended use before choosing the more complex model.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "A simpler MVL model performs better (Section B.1), consider trying MVL with the same descriptors",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** VERIFY finds that the MVL baseline outperforms the selected model by its comparison threshold (15%). The more complex model may be unnecessary or poorly tuned.",
+      "actions": "Evaluate MVL as a candidate and review the selected model's parameters and descriptors. Confirm the preferred model with the same standardized validation protocol.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "A simpler logistic regression model performs similarly (Section B.1), consider trying LOGISTIC with the same descriptors",
+      "problem_type": "Classification",
+      "explanation": "**Moderate.** VERIFY places logistic regression within its 15% similarity band relative to the selected classifier. A more complex decision rule has not shown a clear predictive advantage.",
+      "actions": "Compare LOGISTIC using the same descriptors and validation settings, including performance across classes, before deciding whether the additional complexity is useful.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "A simpler logistic regression model performs better (Section B.1), consider trying LOGISTIC with the same descriptors",
+      "problem_type": "Classification",
+      "explanation": "**Moderate.** VERIFY finds that logistic regression outperforms the selected classifier by its comparison threshold (15%). The chosen classifier may add complexity while reducing predictive performance.",
+      "actions": "Evaluate LOGISTIC as a candidate. Review the chosen classifier's parameters and descriptors, and confirm performance with the standard validation protocol.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Weak CV predictions (Section B.2)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Moderate.** The CV prediction component scores 0/2: the combined scaled-RMSE score and R2 penalty reach zero in regression, or the MCC-based score reaches zero in classification. Predictive performance on unseen CV observations is weak.",
+      "actions": "Check response quality, descriptor relevance, and preprocessing. Compare suitable models and parameters within CV, and collect more informative observations where possible.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Weak test-set predictions (Section B.3)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Moderate.** The independent test prediction component scores 0/2 using the regression scaled-RMSE/R2 combination or classification MCC. Predictions on held-out observations have limited accuracy.",
+      "actions": "Examine individual test errors and domain coverage. Improve the model using training/CV data and evaluate subsequent development on fresh independent data.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Imprecise predictions (Section B.6)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Moderate.** The prediction-stability score is 0/2. In regression, this comes from variation across repeated CV predictions and/or unequal performance between the low- and high-response halves; in classification, from disagreement between CV repeats and/or a variable MCC across repeats. These outcomes indicate sensitivity to which data are used for evaluation.",
+      "actions": "Inspect repeated-CV variability and errors across response regions or classes. Check noisy observations, reduce unstable model complexity, and improve coverage of poorly represented cases.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Predictions do not rank the points in the lower half of the y range (Section B.6)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** Inside one half of the response range, the out-of-fold CV predictions are flat or in the wrong order (Spearman rank ≤ 0.05 between observed and predicted values), even if the overall error looks acceptable. The model cannot tell compounds apart in that zone, so it should not be used to select or rank them there.",
+      "actions": "Check whether the descriptors carry information in that region (e.g. plot the response against the most important descriptors) and add descriptors or data that cover it; otherwise, restrict the use of the model to the zone where it ranks the points correctly.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Predictions do not rank the points in the upper half of the y range (Section B.6)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** Inside one half of the response range, the out-of-fold CV predictions are flat or in the wrong order (Spearman rank ≤ 0.05 between observed and predicted values), even if the overall error looks acceptable. The model cannot tell compounds apart in that zone, so it should not be used to select or rank them there.",
+      "actions": "Check whether the descriptors carry information in that region (e.g. plot the response against the most important descriptors) and add descriptors or data that cover it; otherwise, restrict the use of the model to the zone where it ranks the points correctly.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Response may have two separate groups, classification might fit better (Section C)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** A large response gap separates two sizeable groups, or VERIFY's cluster test fails. Good apparent regression performance may mainly reflect group membership instead of a relationship describing variation within groups.",
+      "actions": "Inspect the response distribution and within-group predictions. Consider classification when scientifically meaningful discrete groups match the intended application; otherwise improve within-group coverage and investigate the source of the gap.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Uneven y distribution (Section C)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** The most populated of four equal-width response intervals contains more than four times as many points as the least populated interval. An empty interval also triggers this warning. Aggregate metrics can hide weak coverage in sparse regions.",
+      "actions": "Inspect performance across the response range and collect observations in sparse regions. Explain coverage limitations and assess their relevance to intended predictions.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Slightly uneven y distribution (Section C)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** The largest response-interval population is more than twice, but no more than four times, the smallest. Less populated regions can have less reliable predictions even when overall metrics look satisfactory.",
+      "actions": "Check errors separately across the four response intervals. Improve coverage where needed and report differences in reliability across the response range.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Uneven class distribution (Section C)",
+      "problem_type": "Classification",
+      "explanation": "**Moderate.** The largest class is more than 1.5 times, but no more than three times, the smallest. Overall performance can obscure weaker minority-class predictions.",
+      "actions": "Inspect class-specific performance and improve minority-class coverage. Evaluate appropriate class weighting within CV and document the balance expected in the intended application.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Low-relevance descriptor(s) detected, try removing them (Section D)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Moderate.** A descriptor other than the leading one has a reported PFI or SHAP importance magnitude below 4% of the leading magnitude or below 0.05 in absolute terms. Such descriptors may add noise or complexity with little predictive benefit.",
+      "actions": "Review PFI, SHAP, and descriptor correlations together. Try removing low-impact descriptors and compare CV performance before adopting the reduced model.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Highly correlated features (Section D)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Moderate.** At least one descriptor pair has an absolute Pearson correlation above 0.84. Redundant inputs can destabilize fitted coefficients and complicate the interpretation of individual descriptor contributions.",
+      "actions": "Review correlated pairs and their scientific meaning. Consider retaining a representative descriptor or using appropriate regularization, and compare validation performance.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Moderately correlated features (Section D)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Moderate.** The strongest flagged descriptor correlation is above 0.80 and at most 0.84 in absolute value. Overlapping information can add redundancy and make individual descriptor importance harder to interpret.",
+      "actions": "Inspect the correlation map alongside PFI and SHAP. Test whether removing redundant descriptors simplifies the model without harming validated performance.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Potential \"faulty\" outliers (Section E)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** At least one reported prediction error exceeds 6.5 SDs in the outlier analysis. Such an extreme residual may reflect an input or measurement problem, or a valid observation outside the model's reliable domain.",
+      "actions": "Check the original measurements, units, descriptors, and observation identity. Correct verified errors; retain and explain valid unusual observations or improve domain coverage.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "More than 5% of points are outliers, check and explain them (Section E)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** More than 5% of observations across the analyzed CV and test sets are marked as outliers using the configured ``t_value`` cutoff (default: 2 SDs). Many large residuals can indicate noise, missing relationships, or heterogeneous data.",
+      "actions": "Review flagged observations and shared error patterns. Check data consistency and missing descriptors, investigate distinct populations, and explain valid outliers without removing them solely to improve metrics.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "A simpler MVL model scores as high or higher in Interpolation (Section F)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** With ``--all_models``, MVL's Interpolation score is at least as high as the selected model's. Extra complexity has not improved the assessed interpolation reliability.",
+      "actions": "Compare the Section F scores and underlying diagnostics. Consider MVL if interpolation is the intended use, while accounting for the boundary-performance tradeoff.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "A simpler MVL model scores as high or higher in Interpolation and Boundary robustness (Section F)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** With ``--all_models``, MVL matches or exceeds both CheckML scores of the selected model. The score comparison provides no reliability advantage for the more complex model.",
+      "actions": "Review MVL's metrics and diagnostics as a simpler candidate, then validate the final choice for the intended application.",
+      "areas": [
+        "interpolation",
+        "boundary"
+      ]
+    },
+    {
+      "name": "A simpler logistic regression model scores as high or higher in Interpolation (Section F)",
+      "problem_type": "Classification",
+      "explanation": "**Moderate.** With ``--all_models``, LOGISTIC's Interpolation score matches or exceeds the selected classifier's. Additional complexity has not improved the reliability summarized by that score.",
+      "actions": "Compare LOGISTIC's metrics, class-specific behavior, and diagnostics with the selected classifier, and consider using the simpler model.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "A simpler MVL model has a similar or lower error in the model screening (Section F)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** GENERATE's combined screening metric finds MVL similar to or better than the selected model under the 15% tolerance. Screening has not established a clear accuracy benefit from the more complex model.",
+      "actions": "Compare the screened MVL model using the same descriptors and full CheckML evaluation. Choose the model that best meets the application's accuracy and robustness needs.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "A simpler logistic regression model has a similar or lower error in the model screening (Section F)",
+      "problem_type": "Classification",
+      "explanation": "**Moderate.** GENERATE's combined screening metric finds LOGISTIC similar to or better than the selected classifier under the 15% tolerance. The selected classifier has no clear screening advantage over the linear baseline.",
+      "actions": "Compare LOGISTIC with the same descriptors using the full evaluation, including MCC and class-specific errors, before retaining the more complex classifier.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "{parameter} = 1 (integer) means ONE sample/feature in scikit-learn, use 1.0 if all of them were intended (Section H)",
+      "problem_type": "Regression and classification",
+      "explanation": "**Moderate.** A parameter accepting both counts and fractions was supplied as the integer ``1``. This selects one sample or feature, whereas ``1.0`` represents all of them, and can unintentionally produce nearly constant predictions.",
+      "actions": "Check the intended parameter meaning and the saved input file. Use ``1.0`` if the full fraction was intended, preserve its type when exporting parameters, and rerun the evaluation.",
+      "areas": [
+        "interpolation"
+      ]
+    },
+    {
+      "name": "Tree-based algorithm, not designed to extrapolate outside the training range",
+      "problem_type": "Regression",
+      "explanation": "**Severe.** The algorithm is recognized as tree based, so this warning appears regardless of its boundary scores. Tree predictions can flatten beyond the training domain, making them unsuitable for assuming a continuing response trend outside that domain.",
+      "actions": "Limit use to supported regions, add observations covering the intended prediction range, or validate a model with an appropriate extrapolating functional form for the application.",
+      "areas": [
+        "boundary"
+      ]
+    },
+    {
+      "name": "Nearest-neighbour algorithm, not designed to extrapolate outside the training range",
+      "problem_type": "Regression",
+      "explanation": "**Severe.** The algorithm is recognized as a nearest-neighbour model, regardless of boundary scores. Predictions average nearby training responses and cannot extend beyond the response range represented by those neighbours.",
+      "actions": "Improve training coverage around intended predictions or restrict use to supported regions. If extrapolation is required, compare and independently validate an appropriate alternative model.",
+      "areas": [
+        "boundary"
+      ]
+    },
+    {
+      "name": "Difficult to extrapolate new predictions in the upper zone (Section B.1)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** The upper-zone total is below 2.0/4.0, summing prediction, Spearman-ranking, and degradation components (1a-1c). Predictions of the highest-response held-out points have weak accuracy, ordering, or robustness relative to the remaining data.",
+      "actions": "Inspect components 1a-1c to identify the cause. Improve high-response coverage and descriptors, and verify that the selected algorithm can represent the expected upper-range trend.",
+      "areas": [
+        "boundary"
+      ]
+    },
+    {
+      "name": "Difficult to extrapolate new predictions in the lower zone (Section B.2)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** The lower-zone total is below 2.0/4.0, summing prediction, Spearman-ranking, and degradation components (2a-2c). Predictions of the lowest-response held-out points have weak accuracy, ordering, or robustness relative to the remaining data.",
+      "actions": "Inspect components 2a-2c to identify the cause. Improve low-response coverage and descriptors, and verify that the selected algorithm can represent the expected lower-range trend.",
+      "areas": [
+        "boundary"
+      ]
+    },
+    {
+      "name": "Poor extrapolation to descriptors very different from training (Section B.3)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** The applicability-domain score is below 1.0/2.0. Prediction error is high on the held-out, high-leverage observations, indicating limited reliability for unusual combinations of descriptors.",
+      "actions": "Inspect the leverage and applicability-domain plots. Check unusual descriptors for errors, add representative observations from the intended domain, and define supported prediction limits.",
+      "areas": [
+        "boundary"
+      ]
+    },
+    {
+      "name": "A simpler MVL model scores as high or higher in Boundary robustness (Section F)",
+      "problem_type": "Regression",
+      "explanation": "**Moderate.** With ``--all_models``, MVL's Boundary robustness score is at least as high as the selected model's. The selected model has no assessed boundary-robustness advantage over the linear baseline.",
+      "actions": "Compare boundary components and interpolation performance. Consider MVL if its behavior better matches the prediction domain required by the application.",
+      "areas": [
+        "boundary"
+      ]
+    }
+  ]
+}

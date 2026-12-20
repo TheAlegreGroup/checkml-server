@@ -30,6 +30,22 @@ dependencies; using it alone does not install Gradio for a local preview.
 Open the local URL printed by Gradio. Save changes, stop the server with Ctrl+C,
 restart it, and refresh the browser to preview edits before committing.
 
+### Evaluation CPU budget
+
+Each public evaluation uses **one ML worker**, independently of the queue's
+concurrent-request limit. The launcher and capture runner enforce
+`ROBERT_MAX_ML_WORKERS=1`, replacing any inherited value. On backend releases
+supporting `ml_workers`, the runner also sets the default and appends
+`--ml_workers 1` after the server-owned CLI arguments. Older releases receive
+no unsupported option. CLI, YAML and API requests cannot raise the new backend's
+environment-enforced ceiling.
+
+This preserves the server's one-CPU-per-evaluation setup when newer local
+ROBERT/CheckML releases default to four workers. Local scientific workflows
+automatically reduce their budget to the process CPU allocation; they can
+request serial execution with `ml_workers=1`. Native thread limits and the
+number of simultaneous public evaluations remain separate controls.
+
 ### Native PDF libraries
 
 PDF reports need Pango/GLib native libraries as well as Python packages.
@@ -65,6 +81,27 @@ inside the results ZIP. Gallery tests also check that the separate figures title
 stays above the images at desktop, tablet and phone widths.
 
 ## Interface assets
+
+### Warning explanations and actions
+
+The warning names and guidance come from the **List of warnings** tables in
+ROBERT's `docs/CheckML/score.rst`. After editing those tables, export the server's
+local copy (the default source is the adjacent `robert` checkout):
+
+```shell
+python .github/scripts/sync_warning_guidance.py
+python .github/scripts/sync_warning_guidance.py --check
+```
+
+Use `--source path/to/score.rst` for a different checkout. Commit the generated
+`assets/warning_guidance.json` with the change. The export validates table rows,
+preserves the documented names and both guidance columns, and records the source
+URL and hash. Evaluation needs no documentation-server request. Warning cards
+use exact names (including the documented hyperparameter placeholder); unfamiliar
+warnings retain their report text and show a documentation fallback rather than
+potentially unrelated advice.
+
+### Styles and browser callbacks
 
 The page stylesheet is `assets/checkml.css`. Browser callbacks are separate
 files in `assets/scripts/`; the prediction inspector and lazy preview renderer
@@ -266,7 +303,11 @@ available for individual suites. Setup time and runner availability affect the
 total wall time; these figures are measurements of the tests, not time limits.
 
 On PRs, `Verify Hugging Face deployment` starts after validation, alongside the
-browser jobs, and verifies the already-deployed base revision. It has a five
+browser jobs, and verifies the last successful main deployment in the PR base
+history. GitHub must record a successful deployment job; the Space's revision
+marker alone cannot select the expected source. This handles main commits that
+never deployed because their CI failed. A stale or modified Space still fails
+comparison against the independently selected deployment. It has a five
 minute verification deadline. On main, the deploy job runs the same verifier
 after upload, allowing up to 15 minutes for the new build to become ready.
 Verification still checks every deployed file, the revision marker and running
@@ -595,10 +636,11 @@ both cases. File inputs retain Gradio's trusted-upload preprocessing; captured
 column and estimator selections are validated against the dataset and sklearn
 instead of changing dropdown choices during an in-flight request.
 
-Versioned public workers also
-restrict legacy deserialization to built-in literal containers, denying global
-and persistent object references. Tuples and numeric class-weight keys retain
-their types. Saved-model uploads remain an explicitly trusted private-mode
+Versioned public workers read legacy parameters and ROBERT 2.3.0 typed JSON
+using only built-in literal containers, denying global and persistent object
+references and typed object constructors. Tuples and numeric class-weight keys
+retain their types. Backend trust flags cannot enable unsafe restoration in a
+public worker. Saved-model uploads remain an explicitly trusted private-mode
 feature; enabling them permits executable pickle/joblib files by design.
 These checks do not perform antivirus scanning or certify a file as malware-free.
 The required startup and interface checks exercise these safeguards, including

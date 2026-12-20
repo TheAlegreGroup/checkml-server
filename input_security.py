@@ -23,6 +23,7 @@ MAX_PARAMETER_CHARS = 8_192
 MAX_LITERAL_NODES = 2_048
 MAX_LITERAL_DEPTH = 24
 PICKLED_PARAM_KEY = "__robert_pickled_param__"
+TYPED_PARAMS_KEY = "__robert_safe_params__"
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z")
 _CONTROLS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _BINARY_CONTROLS = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
@@ -171,6 +172,33 @@ def _restore_literal_pickle(encoded: str):
     return value
 
 
+def _restore_typed_literal(value):
+    """Read only the literal subset of ROBERT 2.3.0's typed JSON format."""
+    if type(value) in (str, int, float, bool, type(None)):
+        return value
+    if (type(value) is not dict or set(value) != {"kind", "items"}
+            or type(value["items"]) is not list):
+        raise ValueError("Malformed or non-literal typed hyperparameter.")
+    kind, items = value["kind"], value["items"]
+    if kind in ("list", "tuple"):
+        restored = [_restore_typed_literal(item) for item in items]
+        return tuple(restored) if kind == "tuple" else restored
+    if kind == "dict":
+        restored = {}
+        for pair in items:
+            if type(pair) is not list or len(pair) != 2:
+                raise ValueError("Malformed typed hyperparameter dictionary.")
+            key, item = (_restore_typed_literal(part) for part in pair)
+            try:
+                if key in restored:
+                    raise ValueError("Duplicate typed hyperparameter dictionary key.")
+                restored[key] = item
+            except TypeError as exc:
+                raise ValueError("Invalid typed hyperparameter dictionary key.") from exc
+        return restored
+    raise ValueError("Only literal typed hyperparameters are accepted in public evaluations.")
+
+
 def install_backend_parameter_guard(backend_utils) -> None:
     """Replace unsafe legacy restoration, preserving tuples and numeric dict keys.
 
@@ -183,7 +211,11 @@ def install_backend_parameter_guard(backend_utils) -> None:
     if marker != PICKLED_PARAM_KEY or not callable(restore_keys) or not callable(getattr(backend_utils, "deserialize_model_params", None)):
         raise ValueError("This CheckML release does not support safe public hyperparameters.")
 
-    def deserialize(params):
+    def deserialize(params, *, allow_unsafe_pickle=False):
+        # ROBERT 2.3.0 passes this option explicitly. Public workers always keep
+        # the restricted literal reader, regardless of the backend's defaults.
+        if allow_unsafe_pickle:
+            raise ValueError("Unsafe parameter deserialization is disabled for public evaluations.")
         if isinstance(params, str):
             if len(params) > PARAMETER_UPLOAD_MB * MB:
                 raise ValueError("Serialized hyperparameters exceed the size limit.")
@@ -195,6 +227,18 @@ def install_backend_parameter_guard(backend_utils) -> None:
         if not isinstance(params, dict):
             check_literal(params)
             return params
+        if TYPED_PARAMS_KEY in params:
+            # Validate size/depth before recursion. Object constructors, arrays,
+            # random-state objects and pickle nodes are never instantiated here.
+            check_literal(params)
+            if (set(params) != {TYPED_PARAMS_KEY, "params"}
+                    or type(params[TYPED_PARAMS_KEY]) is not int or params[TYPED_PARAMS_KEY] != 2):
+                raise ValueError("Unsupported typed hyperparameter format version.")
+            restored = _restore_typed_literal(params["params"])
+            if not isinstance(restored, dict) or len(restored) > MAX_PARAMETER_ROWS:
+                raise ValueError("Typed model parameters must be a bounded dictionary.")
+            check_literal(restored)
+            return restored
         if len(params) > MAX_PARAMETER_ROWS:
             raise ValueError("Too many serialized hyperparameters.")
         restored = {}

@@ -30,6 +30,7 @@ from evaluation_state import EvaluationResultsState
 from result_provenance import EvaluationProvenance
 from estimator_runtime import EstimatorRuntimes
 from ui_assets import CSS, SCRIPTS
+from warning_guidance import guidance_html
 from pdf_runtime import check_runtime as check_pdf_runtime, report_environment
 
 EVALUATION_JOBS = EvaluationJobs()
@@ -75,6 +76,9 @@ LOGO_PATH = APP_ROOT / "Logo_init.png"
 FAVICON_PATH = APP_ROOT / "assets" / "favicon.png"
 READTHEDOCS_ICON_DATA = base64.b64encode(
     (APP_ROOT / "assets" / "readthedocs.svg").read_bytes()
+).decode("ascii")
+ROBERT_ICON_DATA = base64.b64encode(
+    (APP_ROOT / "assets" / "robert-icon.png").read_bytes()
 ).decode("ascii")
 DESKTOP_PLATFORMS = (
     ("Windows (.exe)", ".exe", APP_ROOT / "assets" / "windows.svg"),
@@ -230,6 +234,9 @@ import sys
 import importlib
 import importlib.util
 
+# Every evaluation owns one CPU slot; never inherit a local parallel budget.
+os.environ["ROBERT_MAX_ML_WORKERS"] = "1"
+
 # Check the selected worker's renderer before expensive scientific work. ROBERT
 # may otherwise catch a missing-library import and finish without any PDF.
 _pdf_spec = importlib.util.spec_from_file_location(
@@ -252,6 +259,20 @@ try:
 except ModuleNotFoundError:
     robert_utils = importlib.import_module("robert.utils")
     _backend_module = "robert"
+
+
+def _limit_ml_workers(utils_module):
+    """Keep old releases compatible and force newer releases to run serially."""
+    os.environ["ROBERT_MAX_ML_WORKERS"] = "1"
+    supported = getattr(utils_module, "var_dict", {})
+    if "ml_workers" in supported:
+        supported["ml_workers"] = 1
+        # Last CLI occurrence wins. The environment cap also covers varfiles
+        # and direct module/API calls in versions supporting parallel jobs.
+        sys.argv.extend(["--ml_workers", "1"])
+
+
+_limit_ml_workers(robert_utils)
 
 # Load the server-owned guard in every versioned worker. Public CSV/picker
 # inputs never opt into unrestricted legacy parameter deserialization.
@@ -293,8 +314,8 @@ def _numeric_class_label(value):
     return int(numeric) if numeric.is_integer() else numeric
 
 
-def _restore_class_weight_keys(params):
-    formatted = _original_dict_formating(params)
+def _restore_class_weight_keys(params, *args, **kwargs):
+    formatted = _original_dict_formating(params, *args, **kwargs)
     target = formatted if isinstance(formatted, dict) else params
     if not isinstance(target, dict):
         return formatted
@@ -2140,15 +2161,21 @@ def _warning_score_areas(warning: str) -> list[str]:
 
 
 def _warning_cards(items: list[tuple[str, str]], empty_text: str) -> str:
-    """Render compact report-summary warning cards for one diagnostic score."""
+    """Keep report warnings intact, with expandable documentation beneath each."""
     # same cards as the report's results summary: coloured stripe, small label
     cards: list[str] = []
     for warning, detail in items:
         severity = "severe" if detail == "severe" else "moderate"
         cards.append(
-            f'<article class="warning-card {severity}">'
-            f'<div class="warning-label">{severity} warning</div>'
-            f'<div class="warning-text">{html.escape(warning)}</div></article>'
+            '<details class="warning-disclosure">'
+            f'<summary class="warning-card {severity}">'
+            '<span class="warning-card-heading">'
+            f'<span class="warning-label">{severity} warning</span>'
+            '<span class="warning-toggle" aria-hidden="true"></span></span>'
+            f'<span class="warning-text">{html.escape(warning)}</span>'
+            '<span class="warning-hint">Click to view explanation and suggested actions</span>'
+            '</summary>'
+            f'{guidance_html(warning)}</details>'
         )
     if not cards:
         cards.append(
@@ -2158,7 +2185,7 @@ def _warning_cards(items: list[tuple[str, str]], empty_text: str) -> str:
     return "".join(cards)
 
 
-SCORE_DOCS_URL = "https://robert.readthedocs.io/en/latest/Report/score.html"
+SCORE_DOCS_URL = "https://robert.readthedocs.io/en/latest/CheckML/score.html"
 
 
 def _docs_link(anchor: str, text: str) -> str:
@@ -2562,10 +2589,31 @@ def _diagnostic_dashboard(
             '<summary><span>List of warnings</span></summary>'
             '<div class="result-help-content"><p>'
             'Warning boxes include details about the potential issue and the section '
-            'of the report that explains it. For a more detailed explanation and '
-            'suggested actions, see our '
+            'of the report that explains it. Click a warning box to show an explanation '
+            'of the issue\'s origin and suggested actions; click again to collapse them. '
+            'For a detailed explanation of all warnings considered, see our '
             f'{_docs_link("list-of-warnings", "List of warnings")}'
             '.</p></div></details>'
+            '<section class="model-improvement">'
+            '<h3 class="improvement-title">Improving model quality and scores</h3>'
+            '<p class="improvement-intro">'
+            'Review the sections with lower sub-scores and assess the warnings. '
+            'Address the issues whenever possible using the suggested actions '
+            'or other relevant measures.</p>'
+            '<details class="info-accordion result-help improvement-help">'
+            '<summary><span>'
+            f'<img class="robert-icon" src="data:image/png;base64,{ROBERT_ICON_DATA}" '
+            'alt="ROBERT R²" width="32" height="32">'
+            'Automated model screening</span></summary>'
+            '<div class="result-help-content"><p>'
+            'As an alternative, ROBERT offers a fast, automated way to explore models '
+            'with better robustness and performance, using the same uploaded dataset '
+            'or a larger descriptor pool for automatic curation and feature selection. '
+            'Higher scores are not guaranteed, but the minimal effort involved '
+            'often makes it worth a try. '
+            '<a href="https://robert.readthedocs.io/en/latest/CheckML/checkml_improve.html" '
+            'target="_blank" rel="noopener noreferrer">Install and run ROBERT</a>'
+            '.</p></div></details></section>'
             '</section>'
         )
 
@@ -3967,6 +4015,7 @@ def _evaluate_model(
                 "BLIS_NUM_THREADS": str(CPU_THREADS),
                 "VECLIB_MAXIMUM_THREADS": str(CPU_THREADS),
                 "LOKY_MAX_CPU_COUNT": str(CPU_THREADS),
+                "ROBERT_MAX_ML_WORKERS": "1",
                 "OMP_DYNAMIC": "FALSE",
                 "MKL_DYNAMIC": "FALSE",
                 "JOBLIB_TEMP_FOLDER": str(run_directory / ".joblib"),
@@ -4407,7 +4456,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             '<div class="space-topbar">'
             '<span class="space-topbar-brand">The Alegre Group · CheckML</span>'
             '<a class="header-documentation-link" '
-            'href="https://robert.readthedocs.io/en/latest/Report/score.html" '
+            'href="https://robert.readthedocs.io/en/latest/CheckML/score.html" '
             'target="_blank" rel="noopener noreferrer" '
             'title="CheckML documentation on Read the Docs">'
             f'<img src="data:image/svg+xml;base64,{READTHEDOCS_ICON_DATA}" '
@@ -4465,7 +4514,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             gr.HTML(
                 '<div class="desktop-python-instructions"><p>'
                 '<strong>For Python or command line offline execution,</strong> '
-                '<a href="https://robert.readthedocs.io/en/latest/Report/checkml_evaluation.html" '
+                '<a href="https://robert.readthedocs.io/en/latest/CheckML/checkml_evaluation.html" '
                 'target="_blank" rel="noopener noreferrer">follow these instructions.</a>'
                 '</p></div>',
                 container=False,
@@ -4514,7 +4563,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                         gr.HTML(
                             '<ul class="dataset-info-list">'
                             '<li>New to CheckML? <a '
-                            'href="https://robert.readthedocs.io/en/latest/Report/checkml_database.html" '
+                            'href="https://robert.readthedocs.io/en/latest/CheckML/checkml_database.html" '
                             'target="_blank" rel="noopener noreferrer">Follow the step-by-step '
                             'guide to prepare a database.</a></li>'
                             f'<li>The online version accepts up to {MAX_ROWS:,} entries and '
@@ -4599,7 +4648,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             "a held-out test set, and 5-fold cross-validation repeated 10 times "
                             "to evaluate the dataset. It does not curate or optimize the model.\n\n"
                             "<div class=\"checkml-help-link\">New to CheckML? "
-                            "<a href=\"https://robert.readthedocs.io/en/latest/Report/checkml_evaluation.html\" "
+                            "<a href=\"https://robert.readthedocs.io/en/latest/CheckML/checkml_evaluation.html\" "
                             "target=\"_blank\" rel=\"noopener noreferrer\">Perform a CheckML evaluation</a>."
                             "</div>"
                         )

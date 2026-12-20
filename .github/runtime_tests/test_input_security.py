@@ -198,6 +198,15 @@ class InputSecurityTests(unittest.TestCase):
         self.assertEqual(backend.deserialize_model_params(serialized), values)
         self.assertEqual(backend.deserialize_model_params('{"class_weight": {"0": 1, "1": 3}}'), {"class_weight": {0: 1, 1: 3}})
 
+    def test_new_backend_keyword_preserves_literals_and_cannot_enable_unsafe_restoration(self):
+        backend = self.backend_helpers()
+        install_backend_parameter_guard(backend)
+        values = {"class_weight": {0: 1, 1: 3}, "hidden_layer_sizes": (8, 4)}
+        self.assertEqual(backend.deserialize_model_params(backend.serialize_model_params(values),
+                                                         allow_unsafe_pickle=False), values)
+        with self.assertRaisesRegex(ValueError, "disabled for public"):
+            backend.deserialize_model_params("{}", allow_unsafe_pickle=True)
+
     def test_safe_worker_rejects_global_references_without_resolving_them(self):
         backend = self.backend_helpers()
         install_backend_parameter_guard(backend)
