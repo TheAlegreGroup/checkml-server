@@ -82,6 +82,27 @@ stays above the images at desktop, tablet and phone widths.
 
 ## Interface assets
 
+### Warning explanations and actions
+
+The warning names and guidance come from the **List of warnings** tables in
+ROBERT's `docs/CheckML/score.rst`. After editing those tables, export the server's
+local copy (the default source is the adjacent `robert` checkout):
+
+```shell
+python .github/scripts/sync_warning_guidance.py
+python .github/scripts/sync_warning_guidance.py --check
+```
+
+Use `--source path/to/score.rst` for a different checkout. Commit the generated
+`assets/warning_guidance.json` with the change. The export validates table rows,
+preserves the documented names and both guidance columns, and records the source
+URL and hash. Evaluation needs no documentation-server request. Warning cards
+use exact names (including the documented hyperparameter placeholder); unfamiliar
+warnings retain their report text and show a documentation fallback rather than
+potentially unrelated advice.
+
+### Styles and browser callbacks
+
 The page stylesheet is `assets/checkml.css`. Browser callbacks are separate
 files in `assets/scripts/`; the prediction inspector and lazy preview renderer
 remain in `assets/prediction-inspector.js` and `assets/preview-images.js`.

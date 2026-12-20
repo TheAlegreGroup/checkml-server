@@ -15,6 +15,51 @@ from report_reference import assert_report_agreement, dashboard_summary
 
 
 class EvaluationResultsBrowserTests(BrowserCase):
+    def test_warning_cards_toggle_their_own_documented_explanation_and_actions(self):
+        self.result_help_sample("zoom")
+        cards = self.page.locator(".warning-disclosure")
+        expect(cards).to_have_count(2)
+        expected = (
+            ("Failing required tests (Section B.1)", "The flawed-model score is negative", "Inspect the failed y-mean"),
+            ("Difficult to extrapolate new predictions in the upper zone (Section B.1)",
+             "The upper-zone total is below 2.0/4.0", "Inspect components 1a-1c"),
+        )
+        for width in (1440, 390, 320):
+            self.page.set_viewport_size({"width": width, "height": 1100})
+            for index, (name, explanation, actions) in enumerate(expected):
+                card = cards.nth(index)
+                parent = card.locator(":scope > summary")
+                boxes = card.locator(".warning-guidance-box")
+                self.assertFalse(card.evaluate("e => e.open"))
+                expect(parent.locator(".warning-text")).to_have_text(name)
+                expect(boxes).to_have_count(2)
+                for box in boxes.all():
+                    expect(box).to_be_hidden()
+                parent.click()
+                expect(card).to_have_attribute("open", "")
+                expect(boxes.nth(0).get_by_role("heading")).to_have_text("Explanation, trigger, and implications")
+                expect(boxes.nth(0)).to_contain_text(explanation)
+                expect(boxes.nth(1).get_by_role("heading")).to_have_text("Suggested actions")
+                expect(boxes.nth(1)).to_contain_text(actions)
+                expect(card.get_by_role("link")).to_have_count(0)
+                for box in boxes.all():
+                    expect(box).to_be_visible()
+                    bounds = box.bounding_box()
+                    self.assertGreaterEqual(bounds["y"], parent.bounding_box()["y"] + parent.bounding_box()["height"])
+                    self.assertGreaterEqual(bounds["x"], 0)
+                    self.assertLessEqual(bounds["x"] + bounds["width"], width + 1)
+                    self.assertTrue(box.evaluate("e => e.scrollWidth <= e.clientWidth + 1"))
+                self.assertFalse(cards.nth(1 - index).evaluate("e => e.open"))
+                self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+                card.screenshot(path=str(self.artifacts / f"warning-{index}-{width}.png"))
+                parent.press("Space")
+                self.assertFalse(card.evaluate("e => e.open"))
+                parent.press("Enter")
+                expect(boxes.nth(0)).to_be_visible()
+                parent.click()
+                for box in boxes.all():
+                    expect(box).to_be_hidden()
+
     def result_help_sample(self, name="regression", *, classification=False):
         self.configure(f"result_help_{name}.csv", classification=classification)
         self.page.locator("#run-button").click()
@@ -24,7 +69,9 @@ class EvaluationResultsBrowserTests(BrowserCase):
 
     def test_result_disclosures_start_collapsed_support_keyboard_and_open_the_correct_documentation(self):
         self.result_help_sample()
-        destination = "https://robert.readthedocs.io/en/latest/Report/score.html"
+        expect(self.page.locator(".improvement-intro").get_by_role("link")).to_have_count(0)
+        expect(self.page.locator(".improvement-intro")).to_contain_text("using the suggested actions")
+        destination = "https://robert.readthedocs.io/en/latest/CheckML/score.html"
         self.context.route("https://robert.readthedocs.io/**", lambda route: route.fulfill(
             status=200, content_type="text/html", body="<title>Documentation destination</title>"))
         disclosures = (
@@ -32,8 +79,9 @@ class EvaluationResultsBrowserTests(BrowserCase):
             (".consideration-protocol", "Scores reflect your model, not an exact copy.", "CheckML retrains your model", "protocols-followed-by-checkml"),
             (".consideration-interpretation", "Scores are indicative.", "A low score does not make a model unusable", "overview-and-considerations"),
             (".warning-help", "List of warnings", "Warning boxes include details", "list-of-warnings"),
+            (".improvement-help", "Automated model screening", "As an alternative, ROBERT", None),
         )
-        expect(self.page.locator(".result-help")).to_have_count(4)
+        expect(self.page.locator(".result-help")).to_have_count(5)
         for selector, title, explanation, anchor in disclosures:
             panel = self.page.locator(selector)
             summary = panel.locator(":scope > summary")
@@ -45,22 +93,34 @@ class EvaluationResultsBrowserTests(BrowserCase):
                 icon: getComputedStyle(span, '::before').backgroundImage,
                 instruction: getComputedStyle(span, '::after').content
             })""")
-            self.assertIn("svg", decoration["icon"])
+            if selector == ".improvement-help":
+                icon = summary.get_by_role("img", name="ROBERT R²")
+                expect(icon).to_be_visible()
+                self.assertTrue(icon.evaluate("e => e.complete && e.naturalWidth > 0"))
+            else:
+                self.assertIn("svg", decoration["icon"])
             self.assertIn("Click to view", decoration["instruction"])
             summary.press("Enter")
             expect(panel).to_have_attribute("open", "")
             expect(body).to_be_visible()
             expect(body).to_contain_text(explanation)
+            if selector == ".warning-help":
+                expect(body).to_contain_text("Click a warning box")
+                expect(body).to_contain_text("click again to collapse them")
+            if selector == ".improvement-help":
+                expect(body).to_contain_text("Higher scores are not guaranteed")
             self.assertIn("Click to collapse", summary.locator("span").evaluate("span => getComputedStyle(span, '::after').content"))
             link = body.get_by_role("link").last
-            expect(link).to_have_attribute("href", destination + "#" + anchor)
+            expected_url = (destination + "#" + anchor if anchor else
+                            "https://robert.readthedocs.io/en/latest/CheckML/checkml_improve.html")
+            expect(link).to_have_attribute("href", expected_url)
             expect(link).to_have_attribute("target", "_blank")
             self.assertTrue({"noopener", "noreferrer"} <= set(link.get_attribute("rel").split()))
             with self.page.expect_popup() as opened:
                 link.press("Enter")
             popup = opened.value
             popup.wait_for_load_state("domcontentloaded")
-            self.assertEqual(popup.url, destination + "#" + anchor)
+            self.assertEqual(popup.url, expected_url)
             popup.close()
             summary.press("Space")
             self.assertFalse(panel.evaluate("e => e.open"))
@@ -123,7 +183,7 @@ class EvaluationResultsBrowserTests(BrowserCase):
 
     def test_expanded_result_help_content_stays_readable_and_does_not_overlap(self):
         self.result_help_sample()
-        panels = (".diagnostic-help", ".consideration-protocol", ".consideration-interpretation", ".warning-help")
+        panels = (".diagnostic-help", ".consideration-protocol", ".consideration-interpretation", ".warning-help", ".improvement-help")
         for width in (1440, 720, 390, 320):
             self.page.set_viewport_size({"width": width, "height": 1100})
             for selector in panels:
@@ -140,6 +200,22 @@ class EvaluationResultsBrowserTests(BrowserCase):
             first = self.page.locator(".consideration-protocol").bounding_box()
             second = self.page.locator(".consideration-interpretation").bounding_box()
             self.assertGreaterEqual(second["y"], first["y"] + first["height"])
+            improvement = self.page.locator(".improvement-help")
+            expect(improvement).to_contain_text(
+                "Higher scores are not guaranteed, but the minimal effort involved often makes it worth a try.")
+            section = self.page.locator(".model-improvement")
+            expect(section.get_by_role("heading", name="Improving model quality and scores", exact=True)).to_have_count(1)
+            intro = section.locator(".improvement-intro")
+            expect(intro).to_contain_text("lower sub-scores")
+            expect(intro).to_contain_text("other relevant measures")
+            expect(intro).to_contain_text("using the suggested actions")
+            expect(intro.get_by_role("link")).to_have_count(0)
+            warning_help = self.page.locator(".warning-help").bounding_box()
+            section_box = section.bounding_box()
+            intro_box = intro.bounding_box()
+            improvement_box = improvement.bounding_box()
+            self.assertGreaterEqual(section_box["y"], warning_help["y"] + warning_help["height"])
+            self.assertGreaterEqual(improvement_box["y"], intro_box["y"] + intro_box["height"])
             self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
             self.page.locator(".model-diagnostic").screenshot(path=str(self.artifacts / f"expanded-{width}.png"))
 

@@ -1283,7 +1283,8 @@
     border-color: var(--checkml-line);
 }
 .subscore-card a { color: var(--result-very-strong-text); }
-.warnings-title { font-size: 1.15rem; font-weight: 850; margin: 1.1rem 0 .2rem; }
+.warnings-title, .improvement-title { font-size: 1.15rem; font-weight: 850; margin: 1.1rem 0 .2rem; }
+.improvement-intro { font-size: .9rem; line-height: 1.5; margin: .6rem 0; }
 .result-help.info-accordion { margin: .9rem 0; padding-inline: 0 !important; }
 .result-help > summary {
     align-items: center;
@@ -1312,6 +1313,19 @@
 }
 .warning-help[open] > summary > span:first-child::after {
     content: "Click to collapse warning details";
+}
+.improvement-help > summary > span:first-child::before { content: none; }
+.improvement-help .robert-icon {
+    grid-row: 1 / span 2;
+    height: 32px;
+    object-fit: contain;
+    width: 32px;
+}
+.improvement-help > summary > span:first-child::after {
+    content: "Click to view next steps with ROBERT";
+}
+.improvement-help[open] > summary > span:first-child::after {
+    content: "Click to collapse next steps";
 }
 .result-help-content { font-size: .9rem; line-height: 1.5; padding: .6rem .85rem; }
 .result-help-content p { margin: 0; }
@@ -1357,6 +1371,54 @@
 .warning-card.moderate .warning-label { color: var(--result-moderate-text); }
 .warning-card.none .warning-label { color: var(--result-very-strong-text); }
 .warning-text { font-size: .93rem; line-height: 1.3; }
+.warning-disclosure { min-width: 0; }
+.warning-disclosure > summary {
+    cursor: pointer;
+    display: block;
+    list-style: none;
+}
+.warning-disclosure > summary::-webkit-details-marker { display: none; }
+.warning-disclosure > summary:focus-visible { outline: 2px solid var(--checkml-blue); outline-offset: 3px; }
+.warning-card-heading { align-items: center; display: flex; gap: .75rem; justify-content: space-between; }
+.warning-toggle {
+    border: solid currentColor;
+    border-width: 0 2px 2px 0;
+    flex: 0 0 7px;
+    height: 7px;
+    margin-right: .25rem;
+    transform: rotate(-45deg);
+}
+.warning-disclosure[open] .warning-toggle { transform: rotate(45deg); }
+.warning-disclosure .warning-text { display: block; overflow-wrap: anywhere; }
+.warning-hint { display: block; font-size: .76rem; margin-top: .35rem; }
+.warning-disclosure[open] .warning-hint { font-size: 0; }
+.warning-disclosure[open] .warning-hint::after { content: "Click to collapse guidance"; font-size: .76rem; }
+.warning-guidance {
+    border-left: 2px solid var(--checkml-blue-border);
+    display: grid;
+    gap: .55rem;
+    margin: .25rem 0 .4rem .8rem;
+    padding: .3rem 0 .1rem .85rem;
+}
+.warning-guidance-box {
+    background: var(--checkml-surface);
+    border: 1px solid var(--checkml-line);
+    border-radius: 6px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding: .6rem .75rem;
+    position: relative;
+}
+.warning-guidance-box::before {
+    border-top: 2px solid var(--checkml-blue-border);
+    content: "";
+    left: calc(-.85rem - 2px);
+    position: absolute;
+    top: 1rem;
+    width: .85rem;
+}
+.warning-guidance-box h5 { font-size: .88rem; font-weight: 750; line-height: 1.4; margin: 0 0 .35rem; }
+.warning-guidance-box p { font-size: .86rem; line-height: 1.5; margin: 0; }
 .no-warnings-note { color: var(--body-text-color-subdued); font-size: .9rem; margin: 0; }
 .diag-legend { color: var(--body-text-color-subdued); font-size: .82rem; }
 .subscore-row { margin: .45rem 0; }
