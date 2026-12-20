@@ -303,7 +303,11 @@ available for individual suites. Setup time and runner availability affect the
 total wall time; these figures are measurements of the tests, not time limits.
 
 On PRs, `Verify Hugging Face deployment` starts after validation, alongside the
-browser jobs, and verifies the already-deployed base revision. It has a five
+browser jobs, and verifies the last successful main deployment in the PR base
+history. GitHub must record a successful deployment job; the Space's revision
+marker alone cannot select the expected source. This handles main commits that
+never deployed because their CI failed. A stale or modified Space still fails
+comparison against the independently selected deployment. It has a five
 minute verification deadline. On main, the deploy job runs the same verifier
 after upload, allowing up to 15 minutes for the new build to become ready.
 Verification still checks every deployed file, the revision marker and running
@@ -632,10 +636,11 @@ both cases. File inputs retain Gradio's trusted-upload preprocessing; captured
 column and estimator selections are validated against the dataset and sklearn
 instead of changing dropdown choices during an in-flight request.
 
-Versioned public workers also
-restrict legacy deserialization to built-in literal containers, denying global
-and persistent object references. Tuples and numeric class-weight keys retain
-their types. Saved-model uploads remain an explicitly trusted private-mode
+Versioned public workers read legacy parameters and ROBERT 2.3.0 typed JSON
+using only built-in literal containers, denying global and persistent object
+references and typed object constructors. Tuples and numeric class-weight keys
+retain their types. Backend trust flags cannot enable unsafe restoration in a
+public worker. Saved-model uploads remain an explicitly trusted private-mode
 feature; enabling them permits executable pickle/joblib files by design.
 These checks do not perform antivirus scanning or certify a file as malware-free.
 The required startup and interface checks exercise these safeguards, including

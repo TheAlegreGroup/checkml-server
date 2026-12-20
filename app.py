@@ -314,8 +314,8 @@ def _numeric_class_label(value):
     return int(numeric) if numeric.is_integer() else numeric
 
 
-def _restore_class_weight_keys(params):
-    formatted = _original_dict_formating(params)
+def _restore_class_weight_keys(params, *args, **kwargs):
+    formatted = _original_dict_formating(params, *args, **kwargs)
     target = formatted if isinstance(formatted, dict) else params
     if not isinstance(target, dict):
         return formatted
