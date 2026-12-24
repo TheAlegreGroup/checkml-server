@@ -20,8 +20,6 @@ COMPATIBILITY_TESTS = [
     )],
     *[f"test_evaluation_results_browser.EvaluationResultsBrowserTests.{name}" for name in (
         "test_result_disclosures_start_collapsed_support_keyboard_and_open_the_correct_documentation",
-        "test_regression_inspector_supports_keyboard_hover_click_and_missing_structures",
-        "test_classification_cell_clicks_and_keyboard_filters_select_matching_datapoints",
         "test_unavailable_scores_have_empty_tracks_and_available_scores_keep_their_fills",
     )],
 ]
@@ -31,8 +29,8 @@ class BrowserCompatibilityTests(BrowserCase):
     def prepare_dataset(self, filename):
         source = self.artifacts / filename
         dataset(source)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         self.confirm_scope()
         expect(self.page.locator("#run-button")).to_be_enabled()
 

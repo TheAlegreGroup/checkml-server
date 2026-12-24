@@ -316,7 +316,8 @@ class CancellationBrowserTests(BrowserCase):
 
     def configure_evaluation(self, page, source):
         page.locator('#dataset-upload input[type="file"]').set_input_files(str(source))
-        expect(page.locator('.input-status-panel.pass')).to_be_visible(timeout=60_000)
+        self.select_dataset_columns(page=page)
+        expect(page.locator('#setup-status .input-status-panel.pass')).to_be_visible(timeout=60_000)
         config = page.request.get(os.environ['CHECKML_TEST_BASE_URL'] + '/config').json()
         request_id = next(c['id'] for c in config['components'] if c['props'].get('elem_id') == 'input-validation-request')
         callback_id = next(d['id'] for d in config['dependencies'] if [request_id, 'change'] in d['targets'])

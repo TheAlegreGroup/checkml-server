@@ -36,8 +36,8 @@ class InterfaceTests(BrowserCase):
     def test_delayed_column_scope_response_after_clear_cannot_restore_old_confirmations(self):
         source = self.artifacts / "database.csv"
         dataset(source)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         config = self.page.request.get(urljoin(self.page.url, "/config")).json()
         component = next(c["id"] for c in config["components"] if c["props"].get("elem_id") == "dataset-scope-request")
         callback = next(d["id"] for d in config["dependencies"] if [component, "change"] in d["targets"])
@@ -69,7 +69,7 @@ class InterfaceTests(BrowserCase):
                 old.continue_()
             self.assertEqual(completed.value.status, 200)
             self.page.wait_for_timeout(300)
-            expect(self.page.locator(".input-status-panel.info")).to_contain_text("Upload a CSV")
+            expect(self.page.locator("#dataset-status .input-status-panel")).to_contain_text("Upload a CSV")
             expect(self.page.locator(".input-status-panel.caution")).to_have_count(0)
             expect(self.page.locator("#run-button")).to_be_disabled()
         finally:
@@ -98,8 +98,8 @@ class InterfaceTests(BrowserCase):
     def configure_ridge(self):
         source = self.artifacts / "database.csv"
         dataset(source)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         self.confirm_scope()
         self.select("model-source", "Pick a scikit-learn model")
         expect(self.page.locator("#sklearn-estimator input")).to_be_enabled(timeout=180_000)
@@ -206,7 +206,7 @@ class InterfaceTests(BrowserCase):
             expect(self.page.locator(".input-status-panel.fail")).to_contain_text("Invalid hyperparameters for Ridge")
             expect(self.page.locator("#run-button")).to_be_disabled()
         self.edit_parameter("alpha", ".5")
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible()
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible()
         expect(self.page.locator("#run-button")).to_be_enabled()
         self.edit_parameter("alpha", "")
         expect(self.page.locator("#run-button")).to_be_enabled()
@@ -238,13 +238,13 @@ class InterfaceTests(BrowserCase):
                 self.page.wait_for_timeout(20)
             self.assertEqual(len(hold["pending"]), 1)
             self.edit_parameter("alpha", ".5")
-            expect(self.page.locator(".input-status-panel.pass")).to_be_visible()
+            expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible()
             expect(self.page.locator("#run-button")).to_be_enabled()
             old, response = hold["pending"].pop()
             self.assertFalse(response.json()["data"][0]["valid"])
             old.fulfill(response=response)
             self.page.wait_for_timeout(400)  # Deliver the deliberately delayed response and its client callback.
-            expect(self.page.locator(".input-status-panel.pass")).to_be_visible()
+            expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible()
             expect(self.page.locator("#run-button")).to_be_enabled()
 
             # An old success must not re-enable an incomplete model source.
@@ -278,7 +278,7 @@ class InterfaceTests(BrowserCase):
             older, older_response = hold["pending"].pop()
             newest.fulfill(response=newest_response)
             older.fulfill(response=older_response)
-            expect(self.page.locator(".input-status-panel.pass")).to_be_visible()
+            expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible()
             expect(self.page.locator("#run-button")).to_be_enabled()
         finally:
             for route, response in hold["pending"]:
@@ -311,8 +311,8 @@ class InterfaceTests(BrowserCase):
         assert_text_contrast(self, self.page.locator(".input-status-title, .input-status-panel p"), "upload-info")
         source = self.artifacts / "database.csv"
         dataset(source)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         expect(self.page.locator(".input-status-panel.caution")).to_have_count(2)
         assert_text_contrast(self, self.page.locator(".input-status-title, .input-status-panel p"), "pass-and-caution")
         self.page.locator(".dataset-checks-card").screenshot(path=str(self.artifacts / "validation-colors.png"))
@@ -342,24 +342,24 @@ class InterfaceTests(BrowserCase):
         for content, message in [(b"Name,y,x\na,1,2\x00\n", "binary"), (b"Name,y,x\n=1+1,1,2\n", "formula")]:
             with self.subTest(message=message):
                 self.page.reload(wait_until="domcontentloaded")
-                expect(self.page.locator(".input-status-panel.info")).to_be_visible()
+                expect(self.page.locator("#dataset-status .input-status-panel")).to_be_visible()
                 source.write_bytes(content)
                 self.upload(source)
                 expect(self.page.locator(".input-status-panel.fail")).to_contain_text(message, timeout=60_000)
-                expect(self.page.locator(".input-status-panel.pass")).to_have_count(0)
+                expect(self.page.locator("#setup-status .input-status-panel.pass")).to_have_count(0)
                 expect(self.page.locator("#dataset-preview")).to_be_hidden()
                 expect(self.page.locator("#run-button")).to_be_disabled()
-        dataset(source, smiles=True)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_contain_text("80 entries", timeout=60_000)
+        dataset(source)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#dataset-status .input-status-panel.pass")).to_contain_text("80 entries", timeout=60_000)
         self.confirm_scope()
         expect(self.page.locator("#run-button")).to_be_enabled()
 
     def test_hyperparameter_errors_disable_evaluation_until_csv_is_corrected(self):
         source = self.artifacts / "database.csv"
         dataset(source)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         self.confirm_scope()
         self.select("model-source", "From a hyperparameters CSV (param,value)")
         expect(self.page.locator("#run-button")).to_be_disabled()
@@ -372,13 +372,14 @@ class InterfaceTests(BrowserCase):
                 params.write_text(content)
                 self.page.locator('#model-params-file input[type="file"]').set_input_files(str(params))
                 expect(self.page.locator(".input-status-panel.fail")).to_contain_text(message, timeout=60_000)
-                expect(self.page.locator(".input-status-panel.pass")).to_have_count(0)
+                expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible()
+                expect(self.page.locator("#model-configuration")).not_to_have_attribute("aria-disabled", "true")
                 expect(self.page.locator("#run-button")).to_be_disabled()
                 self.page.locator("#model-params-file").get_by_role("button", name="Clear", exact=True).click()
                 expect(self.page.locator(".input-status-panel.fail")).to_contain_text("Upload the model hyperparameters CSV", timeout=60_000)
         params.write_text("param,value\nmodel,Ridge\nalpha,1.0\n")
         self.page.locator('#model-params-file input[type="file"]').set_input_files(str(params))
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         expect(self.page.locator("#run-button")).to_be_enabled()
 
     def test_favicon_declared_in_page_head_loads_checkml_icon(self):
@@ -472,7 +473,7 @@ class InterfaceTests(BrowserCase):
         expect(footer).to_contain_text("Default version:")
         self.page.get_by_role("tab", name="Results", exact=True).click()
         expect(footer).to_be_visible()
-        for tab in ("Diagnosis", "PDF report", "Interactive plots", "Figures", "Downloads"):
+        for tab in ("Diagnosis", "PDF report", "Downloads"):
             control = self.page.get_by_role("tab", name=tab, exact=True)
             control.click()
             expect(control).to_have_attribute("aria-selected", "true")
@@ -520,8 +521,8 @@ class InterfaceTests(BrowserCase):
 
         valid = self.artifacts / "valid.csv"
         dataset(valid)
-        self.upload(valid)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(valid, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         expect(setup).not_to_have_attribute("aria-disabled", "true")
         expect(setup.locator(":scope > .step-lock-guidance")).to_be_hidden()
         expect(setup).not_to_have_attribute("title")
@@ -555,7 +556,7 @@ class InterfaceTests(BrowserCase):
             expect(card).to_have_attribute("title", re.compile("Upload a valid CSV"))
         binary = self.artifacts / "binary.csv"
         dataset(binary, classification=True)
-        self.upload(binary)
+        self.upload(binary, configure=True)
         expect(self.page.locator("#problem-type-warning .problem-type-needed")).to_be_visible(timeout=60_000)
         self.confirm_scope()
         expect(model_notice).to_contain_text("for the selected problem type")
@@ -569,7 +570,7 @@ class InterfaceTests(BrowserCase):
         rows = dataset(invalid)
         rows[0]["x1"] = "not_numeric"
         write_csv(invalid, rows)
-        self.upload(invalid)
+        self.upload(invalid, configure=True)
         expect(self.page.locator(".input-status-panel.fail")).to_contain_text("containing text", timeout=60_000)
         expect(model_notice).to_contain_text("Fix any reported issues")
         expect(model).to_have_attribute("aria-disabled", "true")
@@ -596,12 +597,12 @@ class InterfaceTests(BrowserCase):
         for width in (1440, 390):
             with self.subTest(width=width):
                 self.page.set_viewport_size({"width": width, "height": 1100})
-                self.upload(source)
-                expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+                self.upload(source, configure=True)
+                expect(self.page.locator("#problem-type-warning .problem-type-needed")).to_be_visible(timeout=60_000)
                 for checkbox in checks:
                     expect(checkbox).to_be_visible()
                     expect(checkbox).not_to_be_checked()
-                status = self.page.locator(".dataset-checks-card .input-status-panel.pass").inner_html()
+                status = self.page.locator("#dataset-status .input-status-panel").inner_html()
                 upload_width = self.page.locator("#dataset-upload").bounding_box()["width"]
                 self.page.route("**/gradio_api/run/predict", hold_validation)
                 try:
@@ -615,8 +616,8 @@ class InterfaceTests(BrowserCase):
                         # Keep the request pending through multiple frames so a
                         # fast local server cannot hide the transient layout.
                         self.page.wait_for_timeout(150)
-                        expect(self.page.locator(".dataset-checks-card .input-status-panel.info")).to_have_count(0)
-                        self.assertEqual(self.page.locator(".dataset-checks-card .input-status-panel.pass").inner_html(), status)
+                        expect(self.page.locator("#dataset-status .input-status-panel")).to_be_visible()
+                        self.assertEqual(self.page.locator("#dataset-status .input-status-panel").inner_html(), status)
                         for item in checks:
                             expect(item).to_be_visible()
                         self.assertAlmostEqual(self.page.locator("#dataset-upload").bounding_box()["width"], upload_width, delta=1)
@@ -639,15 +640,44 @@ class InterfaceTests(BrowserCase):
 
     def test_csv_loading_metadata_confirmations_clear_and_reupload(self):
         source = self.artifacts / "database.csv"
-        dataset(source, rows=120, smiles=True)
+        dataset(source, rows=120)
         self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_contain_text("120 entries", timeout=60_000)
-        expect(self.page.locator(".input-status-panel.pass")).to_contain_text("2 descriptors")
+        expect(self.page.locator("#target-column input")).to_be_enabled(timeout=60_000)
+        for column in ("target-column", "names-column"):
+            expect(self.page.locator(f"#{column} input")).to_have_value("")
+        expect(self.page.locator('#problem-type input:checked')).to_have_count(0)
+        expect(self.page.locator("#descriptor-scope-warning")).to_contain_text("2 final descriptor column(s)")
+        expect(self.page.locator("#datapoint-scope-warning")).to_contain_text("120 datapoints")
+        expect(self.page.locator('#descriptor-scope-confirmation input')).to_be_visible()
+        expect(self.page.locator('#datapoint-scope-confirmation input')).to_be_visible()
+        expect(self.page.locator("#setup-status")).to_contain_text("target values column, name column and problem type")
+        model = self.page.locator("#model-configuration")
+        model_notice = model.locator(":scope > .step-lock-guidance")
+        expect(self.page.locator("#dataset-status .input-status-panel")).to_contain_text("CSV loaded")
+        expect(self.page.locator("#dataset-status")).to_contain_text("Click the Dataset preview box to view the first 100 rows")
+        expect(self.page.locator(".input-status-panel.fail")).to_have_count(0)
+        expect(model).to_have_attribute("aria-disabled", "true")
+        expect(model_notice).to_contain_text("Select Target column, Name / ID column and Problem type in step 2")
+        expect(self.page.locator("#smiles-column")).to_have_count(0)
+        expect(model).to_have_attribute("title", re.compile("Select Target column, Name / ID column and Problem type"))
+        expect(self.page.locator("#run-button")).to_be_disabled()
+        self.select("target-column", "Target_values")
+        expect(model_notice).to_contain_text("Select Name / ID column and Problem type in step 2")
+        expect(self.page.locator("#dataset-status .input-status-panel")).to_contain_text("CSV loaded")
+        expect(self.page.locator(".input-status-panel.fail")).to_have_count(0)
+        expect(self.page.locator("#run-button")).to_be_disabled()
+        self.select("names-column", "Name")
+        expect(self.page.locator("#setup-status")).to_contain_text("Please select problem type")
+        self.page.locator("#problem-type").get_by_role("radio", name="Regression", exact=True).check()
+        expect(self.page.locator("#dataset-status .input-status-panel.pass")).to_contain_text("120 entries", timeout=60_000)
+        expect(self.page.locator("#dataset-status .input-status-panel.pass")).to_contain_text("2 descriptors")
         expect(self.page.locator("#target-column input")).to_have_value("Target_values")
         expect(self.page.locator("#names-column input")).to_have_value("Name")
-        expect(self.page.locator("#smiles-column input")).to_have_value("SMILES")
+        expect(model_notice).to_contain_text("the final model descriptors and the complete dataset")
         preview = self.page.locator("#dataset-preview > .label-wrap")
         expect(preview).to_be_visible(timeout=60_000)
+        expect(preview.get_by_text("Dataset preview", exact=True)).to_be_visible()
+        expect(self.page.locator("#target-distribution")).to_have_count(0)
         self.assertNotIn("open", preview.get_attribute("class"))
         expect(self.page.locator("#run-button")).to_be_disabled()
         self.confirm_scope()
@@ -658,16 +688,101 @@ class InterfaceTests(BrowserCase):
         expect(self.page.locator("#run-button")).to_be_enabled()
         preview.click()
         expect(self.page.locator("#dataset-preview table")).to_contain_text("sample_000")
-        expect(self.page.locator("#target-distribution text").filter(has_text="n = 120")).to_be_visible()
+        expect(self.page.locator("#dataset-preview .js-plotly-plot")).to_have_count(0)
         self.clear()
         expect(self.page.locator("#run-button")).to_be_disabled()
         expect(self.page.locator("#target-column input")).to_be_disabled()
-        self.upload(source)
+        self.upload(source, configure=True)
         expect(preview).to_be_visible(timeout=60_000)
         expect(preview).not_to_have_class(re.compile(r"\bopen\b"))
         expect(self.page.locator("#run-button")).to_be_disabled()
         for component_id in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
             expect(self.page.locator(f'#{component_id} input[type="checkbox"]')).not_to_be_checked()
+
+    def test_user_defined_splits_require_confirmation_and_test_rows(self):
+        source = self.artifacts / "custom_splits.csv"
+        records = dataset(source, partition=True)
+        self.upload(source, configure=True)
+        confirmation = self.page.locator('#user-split-confirmation input[type="checkbox"]')
+        expect(confirmation).to_be_visible(timeout=60_000)
+        expect(confirmation).not_to_be_checked()
+        expect(self.page.locator('#user-split-warning')).to_contain_text("No CheckML scores will be provided")
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+            self.page.locator(f'#{component} input').check()
+        expect(self.page.locator('#run-button')).to_be_disabled()
+        expect(self.page.locator('#model-configuration > .step-lock-guidance')).to_contain_text("user-defined")
+        confirmation.check()
+        expect(self.page.locator('#run-button')).to_be_enabled()
+        confirmation.uncheck()
+        expect(self.page.locator('#run-button')).to_be_disabled()
+        self.clear()
+        expect(confirmation).to_be_hidden()
+        for record in records:
+            record['Set'] = 'Training'
+        write_csv(source, records)
+        self.upload(source, configure=True)
+        expect(confirmation).not_to_be_checked()
+        self.confirm_scope()
+        expect(self.page.locator('#setup-status')).to_contain_text("must mark at least two rows as Test")
+        expect(self.page.locator('#run-button')).to_be_disabled()
+        self.clear()
+        dataset(source)
+        self.upload(source, configure=True)
+        expect(confirmation).to_be_hidden()
+        self.confirm_scope()
+        expect(self.page.locator('#run-button')).to_be_enabled()
+
+    def test_scope_confirmations_precede_selections_and_survive_setup_changes(self):
+        source = self.artifacts / "early_confirmations.csv"
+        dataset(source, rows=37)
+        self.upload(source)
+        expect(self.page.locator('#descriptor-scope-confirmation input')).to_be_visible(timeout=60_000)
+        expect(self.page.locator('#problem-type input:checked')).to_have_count(0)
+        self.confirm_scope()
+        self.select_dataset_columns()
+        expect(self.page.locator('#evaluation-setup .input-status-panel.pass')).to_be_visible()
+        expect(self.page.locator('#run-button')).to_be_enabled()
+        self.select("target-column", "x1")
+        expect(self.page.locator('#evaluation-setup .input-status-panel.pass')).to_be_visible()
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+            expect(self.page.locator(f'#{component} input')).to_be_checked()
+        self.clear()
+        self.upload(source)
+        expect(self.page.locator('#target-column input')).to_have_value("")
+        expect(self.page.locator('#names-column input')).to_have_value("")
+        expect(self.page.locator('#problem-type input:checked')).to_have_count(0)
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+            expect(self.page.locator(f'#{component} input')).not_to_be_checked()
+
+    def test_problem_type_warnings_and_failures_stay_in_step_two(self):
+        source = self.artifacts / "problem_checks.csv"
+        records = dataset(source, rows=37, classification=True)
+        self.upload(source, configure=True)
+        setup = self.page.locator("#evaluation-setup")
+        dataset_card = self.page.locator(".dataset-checks-card")
+        expect(setup.locator(".problem-type-needed")).to_contain_text("37 datapoints and 2 distinct")
+        expect(dataset_card.locator(".problem-type-needed, .input-status-panel.fail")).to_have_count(0)
+        expect(setup.locator(".input-status-panel.pass")).to_have_count(0)
+        self.confirm_scope()
+        self.page.locator('#problem-type-confirmation input').check()
+        expect(setup.locator(".input-status-panel.pass")).to_be_visible()
+        expect(self.page.locator('#run-button')).to_be_enabled()
+        self.page.locator("#problem-type").get_by_role("radio", name="Classification", exact=True).check()
+        expect(setup.locator(".input-status-panel.pass")).to_be_visible()
+        expect(setup.locator(".problem-type-needed")).to_have_count(0)
+        self.clear()
+        for n, record in enumerate(records):
+            record["Target_values"] = n if n < 36 else 0
+        write_csv(source, records)
+        self.upload(source)
+        self.select_dataset_columns(problem_type="Classification")
+        expect(setup.locator(".input-status-panel.fail")).to_contain_text("Each target class needs at least")
+        expect(setup.locator(".problem-type-needed")).to_contain_text("36 distinct values across 37 datapoints")
+        expect(dataset_card.locator(".problem-type-needed, .input-status-panel.fail")).to_have_count(0)
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+            expect(self.page.locator(f'#{component} input')).to_be_visible()
+        self.page.locator("#problem-type").get_by_role("radio", name="Regression", exact=True).check()
+        expect(setup.locator(".input-status-panel.pass")).to_be_visible()
 
     def test_rejected_uploads_never_offer_an_evaluation(self):
         empty = self.artifacts / "empty.csv"
@@ -685,27 +800,27 @@ class InterfaceTests(BrowserCase):
                                 (large, "exceeds"), (wide, "301 descriptors")):
             with self.subTest(source=source.name):
                 self.page.reload(wait_until="domcontentloaded")
-                expect(self.page.locator(".input-status-panel.info")).to_be_visible()
+                expect(self.page.locator("#dataset-status .input-status-panel")).to_be_visible()
                 self.upload(source)
                 expect(self.page.locator(".input-status-panel.fail")).to_contain_text(message, timeout=60_000)
                 expect(self.page.locator("#run-button")).to_be_disabled()
                 expect(self.page.locator("#dataset-preview")).to_be_hidden()
         self.page.reload(wait_until="domcontentloaded")
-        expect(self.page.locator(".input-status-panel.info")).to_be_visible()
+        expect(self.page.locator("#dataset-status .input-status-panel")).to_be_visible()
         invalid = self.artifacts / "text_descriptor.csv"
         records = dataset(invalid)
         records[0]["x1"] = "not_numeric"
         write_csv(invalid, records)
-        self.upload(invalid)
+        self.upload(invalid, configure=True)
         expect(self.page.locator(".input-status-panel.fail")).to_contain_text("containing text", timeout=60_000)
-        expect(self.page.locator("#descriptor-scope-confirmation")).to_be_hidden()
+        expect(self.page.locator("#descriptor-scope-confirmation")).to_be_visible()
         expect(self.page.locator("#run-button")).to_be_disabled()
 
     def test_help_content_and_keyboard_controls(self):
         source = self.artifacts / "database.csv"
         dataset(source)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         self.confirm_scope()
         expect(self.page.locator("#run-button")).to_be_enabled()
         for section, text in (
@@ -754,7 +869,7 @@ class InterfaceTests(BrowserCase):
     def test_problem_type_switching_and_regression_only_model_guard(self):
         source = self.artifacts / "classification.csv"
         dataset(source, classification=True)
-        self.upload(source)
+        self.upload(source, configure=True)
         expect(self.page.locator("#target-column input")).to_be_enabled(timeout=60_000)
         self.page.locator("#problem-type").get_by_role("radio", name="Classification", exact=True).check()
         expect(self.page.locator("#model-source input")).to_have_value("Pick a scikit-learn model")
@@ -770,112 +885,6 @@ class InterfaceTests(BrowserCase):
         expect(self.page.locator("#model-source input")).to_have_value("Default (multivariate linear model, MVL)")
         expect(self.page.locator("#sklearn-estimator")).to_be_hidden()
 
-    def distribution(self, kind, *, classes=None):
-        chart = self.page.locator("#target-distribution .js-plotly-plot")
-        self.page.locator("#target-distribution").scroll_into_view_if_needed()
-        self.page.wait_for_function("""({kind, classes}) => {
-            const plot = document.querySelector('#target-distribution .js-plotly-plot');
-            const trace = plot?._fullData?.[0];
-            return trace?.type === kind && (classes == null || trace.customdata?.length === classes);
-        }""", arg={"kind": kind, "classes": classes})
-        return chart.evaluate("""plot => {
-            const trace = plot._fullData[0];
-            return {kind: trace.type, orientation: trace.orientation,
-                x: Array.from(trace.x || []), y: Array.from(trace.y || []),
-                names: Array.from(trace.customdata || []),
-                xType: plot._fullLayout.xaxis.type, yType: plot._fullLayout.yaxis.type};
-        }""")
-
-    def test_target_distribution_follows_problem_type_and_target_selection(self):
-        source = self.artifacts / "numeric_classes.csv"
-        write_csv(source, [{"Name": f"sample_{n}", "Target_values": n % 12,
-                            "alternate_target": n % 3, "x": n * .1} for n in range(480)])
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
-        self.page.locator("#dataset-preview > .label-wrap").click()
-        histogram = self.distribution("histogram")
-        self.assertEqual(len(histogram["x"]), 480)
-        self.assertEqual(histogram["xType"], "linear")
-        classification = self.page.locator("#problem-type").get_by_role("radio", name="Classification", exact=True)
-        regression = self.page.locator("#problem-type").get_by_role("radio", name="Regression", exact=True)
-        classification.check()
-        bar = self.distribution("bar", classes=12)
-        self.assertEqual(set(bar["names"]), {str(n) for n in range(12)})
-        self.assertEqual(bar["y"], [40] * 12)
-        self.assertEqual(bar["xType"], "category")
-        self.select("target-column", "alternate_target")
-        bar = self.distribution("bar", classes=3)
-        self.assertEqual(bar["y"], [160] * 3)
-        regression.check()
-        self.assertEqual(len(self.distribution("histogram")["x"]), 480)
-        # Rapid changes must settle on the most recent selection.
-        for control in (classification, regression, classification):
-            control.check()
-        self.assertEqual(self.distribution("bar", classes=3)["y"], [160] * 3)
-        self.clear()
-        dataset(source, classification=True)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
-        self.page.locator("#dataset-preview > .label-wrap").click()
-        self.assertEqual(self.distribution("bar", classes=2)["y"], [40, 40])
-
-    def test_target_distribution_groups_all_entries_and_keeps_mobile_labels_readable(self):
-        source = self.artifacts / "many_classes.csv"
-        write_csv(source, [{"Name": f"sample_{n}", "Target_values": f"Class {n % 35:02d}: a long descriptive label",
-                            "x": n * .1} for n in range(700)])
-        self.upload(source)
-        expect(self.page.locator("#target-column input")).to_be_enabled(timeout=60_000)
-        self.page.locator("#problem-type").get_by_role("radio", name="Classification", exact=True).check()
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
-        self.page.locator("#dataset-preview > .label-wrap").click()
-        bar = self.distribution("bar", classes=30)
-        self.assertEqual(bar["orientation"], "h")
-        self.assertEqual(sum(bar["x"]), 700)
-        self.assertEqual(bar["x"][-1], 120)
-        self.assertEqual(bar["names"][-1], "Other (6 classes)")
-        note = self.page.locator("#target-distribution text").filter(has_text="Top 29")
-        expect(note).to_contain_text("Top 29 of 35 classes.")
-        expect(note).to_contain_text("Other: 6 classes · 120 entries.")
-        expect(note).to_contain_text("All 700 non-missing entries are included.")
-        self.page.set_viewport_size({"width": 390, "height": 844})
-        chart = self.page.locator("#target-distribution")
-        chart.scroll_into_view_if_needed()
-        self.page.wait_for_function("""() => {
-            const plot = document.querySelector('#target-distribution .js-plotly-plot');
-            const svg = plot?.querySelector('svg.main-svg');
-            return svg && svg.getBoundingClientRect().width <= plot.getBoundingClientRect().width + 1;
-        }""")
-        chart.screenshot(path=str(self.artifacts / "grouped-distribution-mobile.png"))
-        bounds = chart.bounding_box()
-        for label in [note, *chart.locator(".gtitle, .ytick text").all()]:
-            box = label.bounding_box()
-            self.assertGreaterEqual(box["x"], bounds["x"] - 1)
-            self.assertLessEqual(box["x"] + box["width"], bounds["x"] + bounds["width"] + 1)
-        last_bar = chart.locator(".barlayer .point path").last
-        last_bar.scroll_into_view_if_needed()
-        box = last_bar.bounding_box()
-        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        expect(chart.locator(".hovertext")).to_contain_text("Other (6 classes)")
-        expect(chart.locator(".hovertext")).to_contain_text("Count: 120")
-        # A separate touch-enabled browser context verifies that full labels
-        # remain available on a phone, where hovering is unavailable.
-        touch = self.browser.new_page(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True)
-        self.addCleanup(touch.close)
-        touch.on("pageerror", lambda error: self.browser_errors.append(str(error)))
-        touch.goto(self.page.url, wait_until="domcontentloaded", timeout=90_000)
-        touch.locator('#dataset-upload input[type="file"]').set_input_files(str(source))
-        expect(touch.locator("#target-column input")).to_be_enabled(timeout=60_000)
-        touch.locator("#problem-type").get_by_role("radio", name="Classification", exact=True).check()
-        expect(touch.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
-        touch.locator("#dataset-preview > .label-wrap").click()
-        touch_bar = touch.locator("#target-distribution .barlayer .point path").last
-        touch_bar.scroll_into_view_if_needed()
-        box = touch_bar.bounding_box()
-        touch.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-        expect(touch.locator("#target-distribution .hovertext")).to_contain_text("Other (6 classes)")
-        expect(touch.locator("#target-distribution .hovertext")).to_contain_text("Count: 120")
-
-
     def test_duplicate_blank_and_ambiguous_headers_are_blocked(self):
         source = self.artifacts / "bad_headers.csv"
         records = dataset(source)
@@ -888,11 +897,11 @@ class InterfaceTests(BrowserCase):
         ]:
             with self.subTest(header=replacement):
                 self.page.reload(wait_until="domcontentloaded")
-                expect(self.page.locator(".input-status-panel.info")).to_be_visible()
+                expect(self.page.locator("#dataset-status .input-status-panel")).to_be_visible()
                 source.write_text(replacement + "\n" + body, encoding="utf-8")
                 self.upload(source)
                 expect(self.page.locator(".input-status-panel.fail")).to_contain_text(message, timeout=60_000)
-                expect(self.page.locator(".input-status-panel.pass")).to_have_count(0)
+                expect(self.page.locator("#setup-status .input-status-panel.pass")).to_have_count(0)
                 expect(self.page.locator("#run-button")).to_be_disabled()
                 expect(self.page.locator("#dataset-preview")).to_be_hidden()
 
@@ -938,23 +947,23 @@ class InterfaceTests(BrowserCase):
         for name, records, message, classification in cases:
             with self.subTest(case=name):
                 self.page.reload(wait_until="domcontentloaded")
-                expect(self.page.locator(".input-status-panel.info")).to_be_visible()
+                expect(self.page.locator("#dataset-status .input-status-panel")).to_be_visible()
                 write_csv(source, records)
-                self.upload(source)
+                self.upload(source, configure=True)
                 if classification:
                     expect(self.page.locator("#target-column input")).to_be_enabled(timeout=60_000)
                     self.page.locator("#problem-type").get_by_role("radio", name="Classification", exact=True).check()
                     expect(self.page.locator("#model-source input")).to_have_value("Pick a scikit-learn model")
                 expect(self.page.locator(".input-status-panel.fail")).to_contain_text(message, timeout=60_000)
-                expect(self.page.locator(".input-status-panel.pass")).to_have_count(0)
+                expect(self.page.locator("#setup-status .input-status-panel.pass")).to_have_count(0)
                 expect(self.page.locator("#run-button")).to_be_disabled()
-                expect(self.page.locator("#descriptor-scope-confirmation")).to_be_hidden()
-                expect(self.page.locator("#datapoint-scope-confirmation")).to_be_hidden()
+                expect(self.page.locator("#descriptor-scope-confirmation")).to_be_visible()
+                expect(self.page.locator("#datapoint-scope-confirmation")).to_be_visible()
         # A corrected CSV must restore the normal input checks and confirmations.
         self.clear()
         dataset(source, classification=True)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         self.confirm_scope()
         expect(self.page.locator("#run-button")).to_be_enabled()
 
@@ -965,7 +974,7 @@ class EvaluationTests(BrowserCase):
         records = dataset(source, classification=classification, partition=partition)
         selected_version = version or VERSIONS[0]
         self.select("checkml-version", selected_version)
-        self.upload(source)
+        self.upload(source, configure=True)
         expect(self.page.locator("#target-column input")).to_be_enabled(timeout=60_000)
         if classification:
             self.page.locator("#problem-type").get_by_role("radio", name="Classification", exact=True).check()
@@ -1005,54 +1014,8 @@ class EvaluationTests(BrowserCase):
         if classification:
             expect(self.page.locator(".boundary-score")).to_contain_text("Disabled for classification")
         displayed_diagnosis = dashboard_summary(self.page)
-        self.page.get_by_role("tab", name="Interactive plots", exact=True).click()
-        plot = self.page.locator(".interactive-plot .js-plotly-plot").first
-        expect(plot).to_be_visible()
-        self.assertTrue(plot.evaluate("e => e.data.some(trace => trace.x && trace.x.length > 0)"), "Prediction plot is empty")
-        inspector = self.page.locator(".datapoint-inspector")
-        expect(inspector.locator('[data-robert="identifier"]')).to_have_text("No datapoint selected")
-        points = json.loads(inspector.get_attribute("data-inspector-payload"))["points"]
-        self.assertTrue(points)
-        selected = points[0]
-        self.page.get_by_role("searchbox", name="Find a datapoint", exact=True).fill(selected[1])
-        selector = self.page.get_by_label("Datapoint", exact=True)
-        expect(selector.locator("option")).to_have_count(2)
-        selector.focus()
-        selector.press("Space")
-        selector.press("ArrowDown")
-        selector.press("Enter")
-        expect(inspector.locator('[data-robert="identifier"]')).to_have_text(selected[1])
-        if classification:
-            expect(inspector.locator('[data-robert="summary"]')).to_contain_text(f"Observed class: {selected[6]}")
-            expect(inspector.locator('[data-robert="metrics"]')).not_to_contain_text("Residual")
-        else:
-            expect(inspector.locator('[data-robert="metrics"]')).to_contain_text("Residual:")
-        self.page.get_by_role("tab", name="Figures", exact=True).click()
-        gallery = self.page.locator("#results-figures")
-        heading = self.page.get_by_role("heading", name="Generated figures", exact=True)
-        expect(heading).to_be_visible()
-        expect(gallery.get_by_text("Generated figures", exact=True)).to_be_hidden()
-        for width in (1440, 768, 390):
-            self.page.set_viewport_size({"width": width, "height": 1100})
-            expect(gallery.locator("img").first).to_be_visible()
-            gallery.locator("img").first.scroll_into_view_if_needed()
-            self.page.wait_for_function("""() => {
-                const images = [...document.querySelectorAll('#results-figures img')].slice(0, 3);
-                return images.length === 3 && images.every(image => image.complete && image.naturalWidth > 0);
-            }""")
-            self.page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-            title_box, image_box = heading.bounding_box(), gallery.locator("img").first.bounding_box()
-            self.assertLessEqual(title_box["y"] + title_box["height"], image_box["y"], "Gallery title covers a figure")
-            if width == 1440:
-                thumbnails = gallery.locator("img")
-                self.assertGreaterEqual(thumbnails.count(), 3)
-                first_row = [thumbnails.nth(index).bounding_box() for index in range(3)]
-                for left, right in zip(first_row, first_row[1:]):
-                    self.assertAlmostEqual(left["y"], right["y"], delta=2, msg="Desktop figures must share three columns")
-                    self.assertLessEqual(left["x"] + left["width"], right["x"])
-            self.assertTrue(self.page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
-            self.page.locator("#generated-figures-panel").screenshot(path=str(self.artifacts / f"figures-{width}.png"))
-        self.page.set_viewport_size({"width": 1440, "height": 1100})
+        for removed_tab in ("Interactive plots", "Figures"):
+            expect(self.page.get_by_role("tab", name=removed_tab, exact=True)).to_have_count(0)
         self.page.get_by_role("tab", name="Downloads", exact=True).click()
         pdf = self.page.locator('#downloads-tab a[href*=".pdf"]').first
         archive = self.page.locator('#downloads-tab a[href*=".zip"]').first

@@ -104,8 +104,8 @@ potentially unrelated advice.
 ### Styles and browser callbacks
 
 The page stylesheet is `assets/checkml.css`. Browser callbacks are separate
-files in `assets/scripts/`; the prediction inspector and lazy preview renderer
-remain in `assets/prediction-inspector.js` and `assets/preview-images.js`.
+files in `assets/scripts/`; the lazy PDF preview renderer remains in
+`assets/preview-images.js`.
 `ui_assets.py` lists these files and loads them as UTF-8 relative to its own
 location, so launching from a different working directory is supported.
 
@@ -134,7 +134,7 @@ renders results. Shared responsibilities already live in smaller modules:
   environment preparation and version-specific model settings.
 - `job_control.py`, `evaluation_state.py` and `result_provenance.py`: session-owned
   cancellation, input revisions and evaluation metadata.
-- `preview_assets.py`: lazy report/structure previews with access and expiry checks.
+- `preview_assets.py`: lazy PDF previews with access and expiry checks.
 - `ui_assets.py`: the stylesheet and registered browser callbacks.
 
 Keep changes with the module that owns the behavior. Before removing a helper,
@@ -205,6 +205,15 @@ and validation responses. A readable CSV keeps step 2 available for correcting
 column roles or problem type even when input validation fails. Required browser
 journeys cover these states, Tab order and narrow-screen layout in all engines.
 
+After a readable upload, step 1 immediately offers descriptor-count and complete-
+dataset acknowledgements. The descriptor count reserves one column for name/ID
+and one for the target, and excludes the optional Set partition column. These
+acknowledgements reset only when the uploaded dataset changes. Step 2 starts
+with no target, name/ID or problem-type selection; its bottom panel asks for the
+missing choices, then shows validation failures, problem-type warnings or a green
+pass. The problem-type acknowledgement also belongs to step 2. Model errors are
+shown in step 3 and cannot lock its own correction controls after setup passes.
+
 The named CheckML footer links to this interface's source and bug-report template,
 and to ROBERT for scientific code and protocols. Its links open in a separate
 tab so the current evaluation stays available. Keep the issue template's version
@@ -223,7 +232,7 @@ browser jobs and the Windows/Linux cancellation matrix. Every dependency must
 succeed; failed, skipped or cancelled dependencies fail the required check. The
 browser jobs launch isolated applications and exercise the real interface. They check the
 main controls and documentation, version-dependent installers, CSV validation,
-column detection, confirmation gating, clearing/replacing uploads, and collapsed
+explicit column selection, confirmation gating, clearing/replacing uploads, and collapsed
 help/preview panels. It also runs three real evaluations: the default MVL model,
 a classifier selected from scikit-learn on an alternate published release, and
 a model supplied through a hyperparameters CSV with a user-defined test set.
@@ -394,11 +403,11 @@ Generous timing ceilings detect major regressions: 90 seconds for upload/results
 60 for plot rendering/server preparation, 5 for search, and no search-phase
 frame gap of 2 seconds or upload-phase gap of 5 seconds. Structural checks bound
 payload sizes and native option counts, retain every prediction row and forbid
-eager molecule/PDF rendering. Inspector searches must not queue server callbacks.
+eager PDF rendering. Inspector searches must not queue server callbacks.
 
 Dataset previews retain every column and at most 100 rows, with a 6,000-cell
 budget for wide tables. A 303-column CSV therefore shows 19 preview rows, and
-the input summary reports that count. Validation, distribution, evaluation and
+the input summary reports that count. Validation, evaluation and
 downloaded datasets still use all rows. Regression does not build hidden
 classification-filter options. Runtime/browser checks protect both bounds.
 
@@ -497,18 +506,18 @@ Regression hover is a temporary preview; clicking or choosing a point keeps it
 selected. Moving away restores that selection. Classification details show
 class labels and correctness instead of regression-only residual diagnostics.
 
-Filtering and selection run locally; only the displayed molecular image is
-requested from the server. The panel and
+Filtering and selection run locally, without requesting images. The panel and
 plots carry the same run/table identifier so old plot events and delayed hover
 callbacks cannot populate a new inspector. A new prediction table/evaluation
 starts without an individual selection. Text is assigned through DOM text APIs,
 and the server escapes the JSON metadata attribute. Required runtime/browser
-tests cover matrix membership, keyboard selection, empty cells, missing
-structures, capped lists/searching later rows, and clearing/table changes.
+tests cover matrix membership, keyboard selection, empty cells,
+capped lists/searching later rows, and clearing/table changes.
 
-Result preparation registers molecular previews without parsing or drawing
-SMILES. The selected/hovered point requests its image through an opaque,
-server-registered URL. PDF metadata is prepared only when the PDF tab opens;
+The web interface accepts name/ID and target columns plus numerical descriptors
+and an optional Set partition column. It has no SMILES selector or molecular
+previews; remove other text metadata before uploading a model dataset.
+PDF metadata is prepared only when the PDF tab opens;
 an IntersectionObserver then requests individual pages near the viewport.
 Reopening a report reuses the same page URLs. Invalid/expired previews show a
 fallback while the report download and datapoint details remain available.
@@ -518,31 +527,15 @@ blocked from Gradio's general file endpoint. Its image endpoint reuses Gradio's
 configured authentication and accepts registered identifiers, with no arbitrary
 client-supplied paths or rendering expressions. Rendering is serialized and
 queued asynchronously, uses atomic cached images, and does not extend the
-retention deadline. PDF raster dimensions/pixel counts and molecular preview
-sizes are bounded; oversized/invalid structures affect only their preview.
+retention deadline. PDF raster dimensions and pixel counts are bounded.
 The original dataset, downloadable PDF and scientific evaluation are unchanged.
 Preview responses also carry a browser generation so a delayed PDF callback
 cannot restore an old report after input changes, Stop, or a new evaluation.
 Required runtime/browser tests cover lazy preparation, concurrent cache reuse,
 authentication, expiry, blocked manifests, scrolling, errors and stale responses.
 
-The target distribution follows the selected problem type: regression uses a
-numeric histogram, including targets with only a few distinct values, while
-classification uses class counts, including numeric class labels. Missing
-entries are counted explicitly. Non-numeric or infinite regression targets
-produce an explanation instead of being silently dropped from the histogram.
-Changing the target or problem type refreshes the preview through one listener
-that keeps the latest pending selection.
-
-Up to 30 classes are shown individually. Above that limit, the 29 most frequent
-classes have individual bars and all remaining entries are combined in a distinct
-`Other` bar. The caption reports the number of combined classes and entries;
-bar counts always sum to all non-missing targets. Real classes named `Other`
-retain their own bar. Longer class lists use horizontal bars, and shortened
-labels remain available in full in tooltips. This grouping changes only the
-preview; the dataset and scientific evaluation are unchanged. Required runtime
-and browser tests cover these counts, problem/target switches, upload/clear,
-and the narrow-screen chart layout.
+Step 1 offers a collapsed Dataset preview containing only the uploaded data table.
+The table keeps all columns while bounding the number of preview rows.
 
 Estimator choices, constructor defaults and hyperparameter constraints come
 from the selected CheckML release's Python environment, including its installed
@@ -561,8 +554,10 @@ responses prevent a delayed catalog or validation from restoring stale settings.
 Failed preparation leaves evaluation disabled and has a retry cooldown. The
 required runtime and browser checks cover version-specific schemas/constraints,
 parameter CSVs, stale tables/responses, loading failures and recovery.
-Column-scope confirmations also use captured values and tagged responses, so
+Problem-type acknowledgements also use captured values and tagged responses, so
 Clear cannot invalidate an in-flight dropdown request or restore old warnings.
+Column/type edits reset only this acknowledgement, preserving the dataset-scope
+confirmations from step 1.
 
 The required interface check includes a deterministic browser suite for these
 transitions, using simulated scores and real downloadable PDF/ZIP files. The
@@ -584,8 +579,10 @@ The interface does not repair or merge user data.
 The preflight requires five training/CV rows after splitting. Classification
 also requires two or more classes, at least five training/CV entries per class,
 and representation of each class in the test set. Manual test partitions need
-at least two test rows. A `Set` column without any `Test` rows still uses the
-documented automatic split. These checks do not change ROBERT's evaluation
+at least two test rows. Every dataset containing a `Set` column must include
+that test partition and requires confirmation that user-defined splits receive
+no CheckML scores. Remove `Set` to use the automatic split and receive scores.
+These checks do not change ROBERT's evaluation
 protocol. Invalid inputs are checked again before backend preparation or worker
 creation, even when confirmation flags are supplied through the API.
 
@@ -612,7 +609,7 @@ cover the displayed policy, configured schedules and expired versus recent files
 Before dataframe allocation, a streaming preflight checks the entire CSV for
 row/column bounds, consistent row widths, binary signatures/control bytes,
 and spreadsheet-formula-like prefixes (`=`, `+`, `-`, `@`, including whitespace
-and Unicode variants). Signed numeric literals and ordinary SMILES remain valid.
+and Unicode variants). Signed numeric literals remain valid.
 It caps cells at 32,768 characters, headers at 256, logical records at 131,072,
 and blank records at 128. UTF-8/BOM and Latin-1 text remain supported. Invalid
 files are rejected; values are never silently sanitized or data rows removed.

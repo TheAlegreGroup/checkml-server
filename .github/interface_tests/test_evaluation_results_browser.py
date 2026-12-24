@@ -242,31 +242,13 @@ class EvaluationResultsBrowserTests(BrowserCase):
                 self.page.get_by_role("tab", name="Evaluation", exact=True).click()
                 self.clear()
 
-    def test_preview_images_are_requested_only_when_inspected_or_scrolled_into_view(self):
+    def test_only_pdf_previews_request_images_when_scrolled_into_view(self):
         requested = []
         self.page.on("request", lambda request: requested.append(request.url) if "/checkml-preview/" in request.url else None)
-        self.configure("inspector_regression_lazy_previews.csv", smiles=True)
+        self.configure("inspector_regression_lazy_previews.csv")
         self.page.locator("#run-button").click()
         self.wait_for_results()
         self.assertEqual(requested, [])
-        self.page.get_by_role("tab", name="Interactive plots", exact=True).click()
-        expect(self.page.get_by_label("Datapoint", exact=True)).to_be_enabled()
-        self.assertEqual(requested, [])
-        self.choose_point_by_keyboard("sample_000")
-        image = self.page.locator('[data-robert="structure"]')
-        expect(image).to_be_visible()
-        self.assertEqual(len(set(requested)), 1)
-        first_url = image.get_attribute("src")
-        self.choose_point_by_keyboard("sample_001")
-        expect(image).to_be_visible()
-        self.assertNotEqual(image.get_attribute("src"), first_url)
-        self.assertEqual(len(set(requested)), 2)
-        self.choose_point_by_keyboard("sample_003")
-        expect(self.page.locator('[data-robert="placeholder"]')).to_have_text("No molecular structure is available for this point.")
-        expect(image).to_be_hidden()
-        self.choose_point_by_keyboard("sample_000")
-        expect(image).to_be_visible()
-        expect(image).to_have_attribute("src", first_url)
         self.page.get_by_role("tab", name="PDF report", exact=True).click()
         pages = self.page.locator(".pdf-preview-page")
         expect(pages).to_have_count(40)
@@ -342,13 +324,13 @@ class EvaluationResultsBrowserTests(BrowserCase):
         self.page.emulate_media(color_scheme="light")
         self.page.locator(".checkml-dashboard").nth(1).screenshot(path=str(self.artifacts / "result-colors.png"))
 
-    def configure(self, filename="database.csv", *, partition=False, classification=False, smiles=False, rows=80):
+    def configure(self, filename="database.csv", *, partition=False, classification=False, rows=80):
         source = self.artifacts / filename
-        dataset(source, partition=partition, classification=classification, smiles=smiles, rows=rows)
-        self.upload(source)
+        dataset(source, partition=partition, classification=classification, rows=rows)
+        self.upload(source, configure=True)
         expect(self.page.locator("#target-column input")).to_be_enabled(timeout=60_000)
         self.page.locator("#problem-type").get_by_role("radio", name="Classification" if classification else "Regression", exact=True).check()
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         if classification:
             expect(self.page.locator("#model-source input")).to_have_value("Pick a scikit-learn model")
         self.confirm_scope()
@@ -356,167 +338,11 @@ class EvaluationResultsBrowserTests(BrowserCase):
             self.select("sklearn-estimator", "LogisticRegression")
         expect(self.page.locator("#run-button")).to_be_enabled()
 
-    def open_inspector(self, filename, **kwargs):
-        self.configure(filename, smiles=True, **kwargs)
-        self.page.locator("#run-button").click()
-        self.wait_for_results()
-        self.page.get_by_role("tab", name="Interactive plots", exact=True).click()
-        expect(self.page.get_by_label("Datapoint", exact=True)).to_be_enabled()
-        expect(self.page.get_by_label("Datapoint", exact=True).locator("option")).not_to_have_count(1)
-        return self.page.locator(".interactive-plot .js-plotly-plot").first
 
-    def advance_native_select(self, control, steps=1):
-        expect(control).to_be_focused()
-        # Native picker behavior differs across engines. Firefox commits from
-        # the closed select; Chromium/WebKit use the Space-opened popup.
-        if self.browser_name != "firefox":
-            self.page.keyboard.press("Space")
-        for _ in range(steps):
-            self.page.keyboard.press("ArrowDown")
-        self.page.keyboard.press("Enter")
 
-    def choose_point_by_keyboard(self, name):
-        search = self.page.get_by_role("searchbox", name="Find a datapoint", exact=True)
-        self.page.get_by_label("Datapoint", exact=True).evaluate("""node => {
-            window.__testInspectorKeys = [];
-            if (node.dataset.testKeyRecorder) return;
-            node.dataset.testKeyRecorder = 'true';
-            for (const type of ['focus', 'blur', 'keydown', 'input', 'change'])
-                node.addEventListener(type, event => window.__testInspectorKeys.push({
-                    type, key: event.key, value: node.value, active: document.activeElement?.id
-                }), true);
-        }""")
-        search.fill(name)
-        point = self.page.get_by_label("Datapoint", exact=True)
-        expect(point.locator("option")).to_have_count(2)
-        expect(point.locator("option").filter(has_text=name)).to_have_count(1)
-        expected_value = point.locator("option").filter(has_text=name).get_attribute("value")
-        search.press("Tab")
-        if self.page.get_by_label("Confusion-matrix cell", exact=True).is_visible():
-            self.page.keyboard.press("Tab")
-        self.advance_native_select(point)
-        try:
-            expect(point).to_have_value(expected_value)
-            expect(self.page.locator('[data-robert="identifier"]')).to_have_text(name)
-        finally:
-            (self.artifacts / f"keyboard-{name}.json").write_text(json.dumps(self.page.evaluate("""() => ({
-                events: window.__testInspectorKeys,
-                value: document.getElementById('inspector-point')?.value,
-                identifier: document.querySelector('[data-robert="identifier"]')?.textContent
-            })"""), indent=2), encoding="utf-8")
 
-    def test_regression_inspector_supports_keyboard_hover_click_and_missing_structures(self):
-        plot = self.open_inspector("inspector_regression.csv")
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("No datapoint selected")
-        self.choose_point_by_keyboard("sample_012")
-        expect(self.page.locator('[data-robert="metrics"]')).to_contain_text("Residual: 0.125")
-        image = self.page.locator('[data-robert="structure"]')
-        expect(image).to_have_attribute("alt", "2D structure of sample_012")
-        self.assertEqual(self.page.request.get(urljoin(self.page.url, image.get_attribute("src"))).status, 200)
-        marker = plot.locator(".scatterlayer .point").first
-        marker.hover(force=True)
-        expect(self.page.locator('[data-inspector-mode]')).to_have_text("Hover preview")
-        # Near-overlapping markers may cause Plotly to choose another nearby
-        # row. The inspector must agree with the tooltip actually shown.
-        hovered_id = self.page.locator('[data-robert="identifier"]').inner_text()
-        expect(plot.locator(".hoverlayer")).to_contain_text(hovered_id)
-        payload = json.loads(self.page.locator(".datapoint-inspector").get_attribute("data-inspector-payload"))
-        hovered_row = next(point[0] for point in payload["points"] if point[1] == hovered_id)
-        self.page.get_by_role("heading", name="Datapoint inspector", exact=True).hover()
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("sample_012")
-        marker.click(force=True)
-        self.page.get_by_role("heading", name="Datapoint inspector", exact=True).hover()
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text(hovered_id)
-        expect(self.page.get_by_label("Datapoint", exact=True)).to_have_value(str(hovered_row))
-        expect(self.page.locator('[data-inspector-mode]')).to_have_text("Selected datapoint")
-        self.choose_point_by_keyboard("sample_002")
-        expect(image).to_be_hidden()
-        expect(image).not_to_have_attribute("src")
-        expect(self.page.locator('[data-robert="placeholder"]')).to_contain_text("No molecular structure")
 
-    def test_classification_cell_clicks_and_keyboard_filters_select_matching_datapoints(self):
-        plot = self.open_inspector("inspector_classification.csv", classification=True)
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("No datapoint selected")
-        self.assertEqual(plot.evaluate("e => e.data[0].x"), ["0", "1"])
-        self.choose_point_by_keyboard("sample_000")
-        expect(self.page.locator('[data-robert="summary"]')).to_contain_text("Observed class: 0 · Predicted class: 1")
-        expect(self.page.locator('[data-robert="metrics"]')).to_have_text("Misclassified")
-        self.choose_point_by_keyboard("sample_001")
-        expect(self.page.locator('[data-robert="metrics"]')).to_have_text("Correct prediction")
-        cell = self.page.get_by_label("Confusion-matrix cell", exact=True)
-        point = self.page.get_by_label("Datapoint", exact=True)
-        point.press("Shift+Tab")
-        expect(cell).to_be_focused()
-        cell.press("Home")
-        cell.press("ArrowDown")
-        expect(cell).to_have_value('["0","1"]')
-        # Clear the name search so both cases in this cell are available.
-        self.page.get_by_role("searchbox", name="Find a datapoint", exact=True).fill("")
-        expect(point.locator("option")).to_have_count(3)
-        self.page.get_by_role("searchbox", name="Find a datapoint", exact=True).press("Tab")
-        self.page.keyboard.press("Tab")
-        self.advance_native_select(point, steps=2)
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("sample_002")
 
-        def position(observed, predicted):
-            return plot.evaluate("""(e, pair) => ({
-                x: e._fullLayout.xaxis._offset + e._fullLayout.xaxis.d2p(pair[1]),
-                y: e._fullLayout.yaxis._offset + e._fullLayout.yaxis.d2p(pair[0])
-            })""", [observed, predicted])
-
-        plot.evaluate("""e => {
-            e.__testMatrixDoubleClicks = 0;
-            e.on('plotly_doubleclick', () => { e.__testMatrixDoubleClicks += 1; });
-        }""")
-        plot.hover(position=position("1", "1"))
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("sample_002")
-        plot.click(position=position("1", "0"))
-        expect(cell).to_have_value('["1","0"]')
-        expect(point).to_be_disabled()
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("No datapoint selected")
-        expect(self.page.locator('[data-robert="summary"]')).to_contain_text("contains no datapoints")
-        # These are two separate cell-selection gestures. Faster CI can send
-        # them inside Plotly's double-click window, producing an axis reset.
-        # Use the chart's actual interval, preserving its normal UI behavior.
-        interval = plot.evaluate("e => e._context.doubleClickDelay")
-        self.assertIsInstance(interval, (int, float))
-        self.page.wait_for_timeout(interval + 1)
-        plot.click(position=position("0", "1"))
-        expect(cell).to_have_value('["0","1"]')
-        expect(point.locator("option")).to_have_count(3)
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("No datapoint selected")
-        point.focus()
-        self.advance_native_select(point)
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("sample_000")
-        self.assertEqual(plot.evaluate("e => e.__testMatrixDoubleClicks"), 0)
-        self.page.locator(".plot-inspector").screenshot(path=str(self.artifacts / "classification-inspector.png"))
-
-    def test_inspector_search_reaches_all_rows_and_rejects_old_table_events(self):
-        plot = self.open_inspector("inspector_many.csv", rows=501)
-        expect(self.page.locator("#inspector-count")).to_contain_text("Showing 200 of 501")
-        self.choose_point_by_keyboard("sample_500")
-        old_point = plot.evaluate("e => e.data.flatMap(t => t.customdata || []).find(p => p[1] === 'sample_500')")
-        self.select("prediction-source", "PREDICT/b_model")
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("No datapoint selected")
-        plot.evaluate("(e, point) => e.emit('plotly_click', {points: [{customdata: point}]})", old_point)
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("No datapoint selected")
-        self.choose_point_by_keyboard("alternate_sample_500")
-        filename = re.compile(r"inspector_many\s*\.csv")
-        expect(self.page.locator("#dataset-upload")).to_contain_text(filename)
-        for width in (768, 390, 320):
-            self.page.set_viewport_size({"width": width, "height": 1100})
-            self.page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-            self.assertTrue(self.page.locator(".datapoint-inspector").evaluate("e => e.scrollWidth <= e.clientWidth"))
-            expect(self.page.locator("#dataset-upload")).to_contain_text(filename)
-        self.page.get_by_role("tab", name="Evaluation", exact=True).click()
-        expect(self.page.get_by_role("tab", name="Evaluation", exact=True)).to_have_attribute("aria-selected", "true")
-        expect(self.page.locator("#dataset-upload")).to_contain_text(filename)
-        self.clear()
-        self.page.get_by_role("tab", name="Results", exact=True).click()
-        self.page.get_by_role("tab", name="Interactive plots", exact=True).click()
-        expect(self.page.get_by_label("Datapoint", exact=True)).to_be_disabled()
-        plot.evaluate("(e, point) => e.emit('plotly_click', {points: [{customdata: point}]})", old_point)
-        expect(self.page.locator('[data-robert="identifier"]')).to_have_text("No datapoint selected")
 
     def evaluate(self):
         self.page.get_by_role("tab", name="Evaluation", exact=True).click()
@@ -528,13 +354,6 @@ class EvaluationResultsBrowserTests(BrowserCase):
         expect(self.page.locator('a[href*="Simulated_report.pdf"]')).not_to_have_count(0)
         self.page.get_by_role("tab", name="PDF report", exact=True).click()
         expect(self.page.get_by_role("img", name="Simulated_report.pdf, page 1", exact=True)).to_be_visible()
-        self.page.get_by_role("tab", name="Figures", exact=True).click()
-        expect(self.page.locator("#results-figures img").first).to_be_visible()
-        self.page.get_by_role("tab", name="Interactive plots", exact=True).click()
-        expect(self.page.get_by_role("listbox", name="Prediction table / model")).to_have_value("Simulated model")
-        plot = self.page.locator(".interactive-plot .js-plotly-plot").first
-        expect(plot).to_be_visible()
-        self.assertTrue(plot.evaluate("e => e.data.some(t => t.x && t.x.length)"))
         self.page.get_by_role("tab", name="Evaluation", exact=True).click()
         if self.page.get_by_label("CheckML output", exact=True).count() == 0:
             self.page.locator("#evaluation-progress .label-wrap").filter(has_text="Live log").click()
@@ -553,12 +372,6 @@ class EvaluationResultsBrowserTests(BrowserCase):
         expect(self.page.locator('a[href*="Simulated_results.zip"]')).to_have_count(0)
         self.page.get_by_role("tab", name="PDF report", exact=True).click()
         expect(self.page.get_by_text("The PDF preview will appear here when the evaluation finishes.", exact=True)).to_be_visible()
-        self.page.get_by_role("tab", name="Figures", exact=True).click()
-        expect(self.page.locator("#results-figures img")).to_have_count(0)
-        self.page.get_by_role("tab", name="Interactive plots", exact=True).click()
-        expect(self.page.get_by_role("listbox", name="Prediction table / model")).to_have_value("")
-        expect(self.page.get_by_text("Simulated datapoint", exact=True)).to_have_count(0)
-        expect(self.page.locator(".scatterlayer .trace")).to_have_count(0)
         self.page.get_by_role("tab", name="Evaluation", exact=True).click()
         if self.page.get_by_label("CheckML output", exact=True).count() == 0:
             self.page.locator("#evaluation-progress .label-wrap").filter(has_text="Live log").click()

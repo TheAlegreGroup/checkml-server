@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import textwrap
 import threading
 import time
 import uuid
@@ -59,7 +58,6 @@ from preview_assets import PreviewAssets
 import pymupdf
 import numpy as np
 import pandas as pd
-import plotly.graph_objects as go
 
 from csv_validation import header_issues, identifier_issues, protocol_issues, read_csv_checked
 from input_security import MB, PARAMETER_UPLOAD_MB, MAX_PARAMETER_ROWS, validate_parameter_rows
@@ -212,18 +210,10 @@ MODEL_SOURCE_CHOICES = [
 ]
 if ALLOW_PICKLE_MODELS:
     MODEL_SOURCE_CHOICES.append(MODEL_SOURCE_FILE)
-INTERACTIVE_VIEWS = [
-    "Observed vs predicted",
-    "Outlier analysis",
-    "Williams plot",
-]
 CHECKML_STAGES = ("INPUT CHECK", "CHECKML", "REPORT")
 
 
-# ROBERT remains the sole source of the scientific values used by the two
-# diagnostic plots.  This tiny runner wraps ROBERT's own plotting functions,
-# records the exact arrays they receive, and then lets ROBERT continue normally
-# so its PNGs and reports are unchanged.
+# Capture the published backend report summary and warnings without changing its calculations.
 ROBERT_CAPTURE_RUNNER = r'''from __future__ import annotations
 
 import json
@@ -286,10 +276,6 @@ if os.environ.get("CHECKML_TRUSTED_MODEL_UPLOAD") != "1":
     _guard.install_backend_parameter_guard(robert_utils)
 
 
-_original_outlier_plot = robert_utils.outlier_plot
-_original_applicability_domain_plot = robert_utils.applicability_domain_plot
-_original_williams_plot = robert_utils._williams_plot
-_williams_context = {}
 _warning_summary = {"severe": [], "moderate": []}
 
 
@@ -399,188 +385,6 @@ def _capture_warning_locals(frame, event, return_value):
     except Exception:
         return
 
-
-def _capture_path(path_n_suffix, prefix):
-    path_text = str(path_n_suffix)
-    return os.path.join(
-        os.path.dirname(path_text),
-        f"{prefix}_{os.path.basename(path_text)}.csv",
-    )
-
-
-def _capture_outlier_plot(self, Xy_data, path_n_suffix, name_points, graph_style):
-    result = _original_outlier_plot(
-        self, Xy_data, path_n_suffix, name_points, graph_style
-    )
-    try:
-        # Call ROBERT's own filter: these are exactly the values supplied to
-        # the two Matplotlib scatter series in outlier_plot().
-        outliers_data, _ = robert_utils.outlier_filter(self, Xy_data, name_points)
-        train = np.asarray(outliers_data["train_scaled"], dtype=float)
-        test = np.asarray(outliers_data["test_scaled"], dtype=float)
-        all_values = np.concatenate([train, test])
-        # Mirror outlier_plot()'s own limit selection, including its minimum.
-        axis_limit = float(max(train, key=abs))
-        if len(test) > 0:
-            test_limit = float(max(test, key=abs))
-            if test_limit > axis_limit:
-                axis_limit = test_limit
-        axis_limit = max(2.5, axis_limit + 0.5)
-        captured = pd.DataFrame(
-            {
-                "__row": np.arange(len(all_values), dtype=int),
-                "__outlier_set": (["CV"] * len(train)) + (["Test"] * len(test)),
-                "__outlier_scaled": all_values,
-                "__outlier_t_value": float(self.args.t_value),
-                "__outlier_axis_limit": axis_limit,
-            }
-        )
-        captured.to_csv(
-            _capture_path(path_n_suffix, "Interactive_outliers"), index=False
-        )
-    except Exception as exc:
-        print(f"CheckML capture warning (outliers): {exc}")
-    return result
-
-
-def _capture_applicability_domain(self, model_data, Xy_data, path_n_suffix):
-    key = str(path_n_suffix)
-    try:
-        # Reproduce only ROBERT's stable two-pass row ordering so identifiers
-        # can be joined back to the prediction CSV. Predictions and residuals
-        # are not recomputed here; they are captured from _williams_plot below.
-        X_all = np.concatenate(
-            [
-                np.asarray(Xy_data["X_train_scaled"]),
-                np.asarray(Xy_data["X_test_scaled"]),
-            ]
-        )
-        n_test = max(4, round(len(X_all) * 0.2))
-        if n_test >= len(X_all):
-            raise ValueError("not enough datapoints for the Williams split")
-
-        def leverage(X_ref, X_query):
-            inverse = np.linalg.pinv(X_ref.T @ X_ref)
-            return np.einsum("ij,jk,ik->i", X_query, inverse, X_query)
-
-        provisional = leverage(X_all, X_all)
-        provisional_train = np.argsort(provisional, kind="stable")[:-n_test]
-        final_leverage = leverage(X_all[provisional_train], X_all)
-        ordered = np.argsort(final_leverage, kind="stable")
-        _williams_context[key] = {
-            "train_idx": ordered[:-n_test],
-            "test_idx": ordered[-n_test:],
-        }
-    except Exception as exc:
-        _williams_context.pop(key, None)
-        print(f"CheckML capture warning (Williams ordering): {exc}")
-
-    try:
-        return _original_applicability_domain_plot(
-            self, model_data, Xy_data, path_n_suffix
-        )
-    finally:
-        _williams_context.pop(key, None)
-
-
-def _capture_williams_plot(*args, **kwargs):
-    # Forward the call untouched. CheckML/ROBERT may add plotting arguments in
-    # development versions; a flexible wrapper must never break the run.
-    result = _original_williams_plot(*args, **kwargs)
-
-    try:
-        bound = inspect.signature(_original_williams_plot).bind_partial(
-            *args, **kwargs
-        )
-        bound.apply_defaults()
-        values = bound.arguments
-    except (TypeError, ValueError):
-        values = {}
-
-    def captured_argument(names, position, default=None):
-        for name in names:
-            if name in values:
-                return values[name]
-        if position < len(args):
-            return args[position]
-        return default
-
-    path_n_suffix = captured_argument(
-        ("path_n_suffix", "path_suffix", "output_path"), 0
-    )
-    leverage_train = captured_argument(
-        ("leverage_train", "train_leverage"), 1
-    )
-    resid_train = captured_argument(
-        ("resid_train", "residuals_train", "train_residuals"), 2
-    )
-    leverage_test = captured_argument(
-        ("leverage_test", "test_leverage"), 3
-    )
-    resid_test = captured_argument(
-        ("resid_test", "residuals_test", "test_residuals"), 4
-    )
-    h_star = captured_argument(
-        ("h_star", "leverage_threshold", "h_threshold"), 5
-    )
-    print_fun = bool(captured_argument(("print_fun",), 6, True))
-
-    context = _williams_context.get(str(path_n_suffix))
-    if context is None or not print_fun:
-        return result
-    try:
-        if any(
-            value is None
-            for value in (
-                leverage_train,
-                resid_train,
-                leverage_test,
-                resid_test,
-                h_star,
-            )
-        ):
-            raise ValueError(
-                "the updated Williams-plot arguments could not be identified"
-            )
-        train_idx = np.asarray(context["train_idx"], dtype=int)
-        test_idx = np.asarray(context["test_idx"], dtype=int)
-        if (
-            len(train_idx) != len(leverage_train)
-            or len(test_idx) != len(leverage_test)
-            or len(train_idx) != len(resid_train)
-            or len(test_idx) != len(resid_test)
-        ):
-            raise ValueError(
-                "Williams split differs from the report; interactive data "
-                "were not exported to avoid assigning points to incorrect groups"
-            )
-        leverage_values = np.concatenate(
-            [np.asarray(leverage_train, dtype=float), np.asarray(leverage_test, dtype=float)]
-        )
-        residual_values = np.concatenate(
-            [np.asarray(resid_train, dtype=float), np.asarray(resid_test, dtype=float)]
-        )
-        captured = pd.DataFrame(
-            {
-                "__row": np.concatenate([train_idx, test_idx]),
-                "__ad_set": (["Typical 80%"] * len(train_idx))
-                + (["High leverage 20%"] * len(test_idx)),
-                "__leverage": leverage_values,
-                "__std_residual": residual_values,
-                "__leverage_threshold": float(h_star),
-            }
-        )
-        captured.to_csv(
-            _capture_path(path_n_suffix, "Interactive_williams"), index=False
-        )
-    except Exception as exc:
-        print(f"CheckML capture warning (Williams values): {exc}")
-    return result
-
-
-robert_utils.outlier_plot = _capture_outlier_plot
-robert_utils.applicability_domain_plot = _capture_applicability_domain
-robert_utils._williams_plot = _capture_williams_plot
 
 # The web preflight asks the user to confirm binary-target regression. Respect
 # that explicit choice instead of running ROBERT's automatic class conversion.
@@ -701,7 +505,7 @@ finally:
 def load_model_settings(selection: dict) -> dict:
     """Publish version-specific defaults only to the browser request that asked."""
     result = {"request": selection["request"], "picker": selection["source"] == MODEL_SOURCE_PICKER}
-    if selection["source"] not in {MODEL_SOURCE_PICKER, MODEL_SOURCE_CSV}:
+    if selection["source"] not in {MODEL_SOURCE_PICKER, MODEL_SOURCE_CSV} or selection["problem"] not in {"Regression", "Classification"}:
         result.update(inactive=True, key=selection.get("appliedKey", ""))
         return result
     try:
@@ -734,7 +538,7 @@ async def load_model_settings_event(selection: dict) -> dict:
     # A first-use environment installation may take minutes. Await its shared
     # task without occupying a Gradio worker thread or allowing a disconnected
     # browser to cancel preparation for other sessions.
-    if selection["source"] in {MODEL_SOURCE_PICKER, MODEL_SOURCE_CSV}:
+    if selection["source"] in {MODEL_SOURCE_PICKER, MODEL_SOURCE_CSV} and selection["problem"] in {"Regression", "Classification"}:
         try:
             future = ESTIMATOR_RUNTIMES.prepare(selection["version"])
             await asyncio.shield(asyncio.wrap_future(future))
@@ -747,10 +551,12 @@ def dataset_scope_result(request: str, csv_path: str | None, snapshot: dict | No
     """Capture column choices before Clear changes Gradio's dropdown schema."""
     if not snapshot or snapshot.get("request") != request:
         return {"request": None}
-    target, names, smiles, problem = snapshot["selection"]
-    problem_controls = _problem_type_controls(csv_path, target, problem)
-    scope_controls = _dataset_scope_controls(csv_path, target, names, smiles, problem)
-    controls = (*problem_controls, *scope_controls)
+    target, names, problem = snapshot["selection"]
+    controls = (
+        _problem_type_controls(csv_path, target, problem)
+        if target and names and target != names and problem in {"Regression", "Classification"}
+        else ("", _problem_confirmation_checkbox())
+    )
     return {"request": request, "controls": [
         item if isinstance(item, str) else {
             "__type__": "update", **{key: value for key, value in item.constructor_args.items()
@@ -772,9 +578,8 @@ def _problem_confirmation_checkbox(
 
 
 def _empty_column_controls(
-) -> tuple[gr.Dropdown, gr.Dropdown, gr.Dropdown]:
+) -> tuple[gr.Dropdown, gr.Dropdown]:
     return (
-        gr.Dropdown(choices=[], value=None, interactive=False),
         gr.Dropdown(choices=[], value=None, interactive=False),
         gr.Dropdown(choices=[], value=None, interactive=False),
     )
@@ -814,16 +619,8 @@ def _read_csv(path: str | Path, *, preview_only: bool = False) -> pd.DataFrame:
     """Read common CSV variants and fail with a concise user-facing message."""
     return read_csv_checked(
         path, max_upload_mb=MAX_UPLOAD_MB, preview_only=preview_only,
-        max_rows=MAX_ROWS, max_columns=MAX_DESCRIPTORS + 4,
+        max_rows=MAX_ROWS, max_columns=MAX_DESCRIPTORS + 3,
     )
-
-
-def _guess_column(columns: list[str], candidates: tuple[str, ...]) -> str | None:
-    lowered = {column.strip().lower(): column for column in columns}
-    for candidate in candidates:
-        if candidate in lowered:
-            return lowered[candidate]
-    return None
 
 
 def _short_column_list(columns: list[str], limit: int = 8) -> str:
@@ -842,13 +639,10 @@ def _missing_mask(series: pd.Series) -> pd.Series:
 
 def _descriptor_columns(
     dataframe: pd.DataFrame,
-    target: str,
-    names: str,
-    smiles_column: str | None,
+    target: str | None,
+    names: str | None,
 ) -> list[str]:
     metadata = {target, names}
-    if smiles_column:
-        metadata.add(smiles_column)
     # EVALUATE uses Set to recover a user-defined held-out test partition.
     metadata.update(
         column for column in dataframe.columns if str(column).strip().lower() == "set"
@@ -860,7 +654,6 @@ def _dataset_validation_issues(
     dataframe: pd.DataFrame,
     target: str,
     names: str,
-    smiles_column: str | None,
     problem_type: str | None,
     *,
     dataset_label: str = "dataset",
@@ -879,8 +672,6 @@ def _dataset_validation_issues(
             f"limit is {MAX_ROWS:,}."
         )
     required = [target, names]
-    if smiles_column:
-        required.append(smiles_column)
     absent = [column for column in required if column not in columns]
     if absent:
         issues.append(
@@ -888,10 +679,10 @@ def _dataset_validation_issues(
         )
         return [], issues
 
-    if any(column.casefold() == "set" for column in (target, names, smiles_column or "")):
-        issues.append("Set is reserved for partition information and cannot be selected as Target, Name/ID, or SMILES. Correct the column roles or rename that column in the CSV.")
+    if any(column.casefold() == "set" for column in (target, names)):
+        issues.append("Set is reserved for partition information and cannot be selected as Target or Name/ID. Correct the column roles or rename that column in the CSV.")
 
-    descriptors = _descriptor_columns(dataframe, target, names, smiles_column)
+    descriptors = _descriptor_columns(dataframe, target, names)
     if not descriptors:
         issues.append("No descriptor columns remain after excluding metadata columns.")
         return descriptors, issues
@@ -1019,11 +810,12 @@ def _input_check_panel(
     issues: list[str] | None = None,
     *,
     rejected: bool = False,
+    check_name: str = "Input",
 ) -> str:
     """Create an unmistakable validation result above the run button."""
     state = "pass" if valid else "fail"
     icon = "&#10003;" if valid else "&#10005;"
-    title = "Input check passed" if valid else "Input check failed — evaluation disabled"
+    title = f"{check_name} check passed" if valid else f"{check_name} check failed — evaluation disabled"
     issue_markup = ""
     if issues:
         issue_markup = "<ul>" + "".join(
@@ -1139,34 +931,58 @@ def _empty_scope_controls() -> tuple[str, gr.Checkbox, str, gr.Checkbox]:
     return "", unchecked, "", unchecked
 
 
+def _set_column(dataframe: pd.DataFrame) -> str | None:
+    return next((str(column) for column in dataframe.columns if str(column).strip().casefold() == "set"), None)
+
+
+def _user_split_controls(dataframe: pd.DataFrame | None = None) -> tuple[str, gr.Checkbox]:
+    checkbox = gr.Checkbox(
+        value=False, visible=True, interactive=True,
+        label="I understand that I am providing user-defined data splits and no CheckML scores will be provided.",
+        elem_id="user-split-confirmation", elem_classes="dataset-check-confirmation",
+    )
+    if dataframe is None or _set_column(dataframe) is None:
+        return "", checkbox
+    return (
+        '<div class="input-status-panel caution user-split-needed">'
+        '<div class="input-status-title">&#9888; Input check — confirm user-defined splits</div>'
+        '<p>The <code>Set</code> column supplies your own data splits. Mark at least two rows '
+        'as <code>Test</code> (case-insensitive: <code>test</code>, <code>TEST</code>, '
+        'and mixed-case variants are accepted); the other rows are used for training/CV. '
+        '<strong>No CheckML scores will be provided.</strong> Remove the Set column to use '
+        "CheckML's standard split and receive scores.</p></div>",
+        checkbox,
+    )
+
+
 def _dataset_scope_controls(
     csv_path: str | None,
-    target: str | None,
-    names: str | None,
-    smiles_column: str | None,
-    problem_type: str,
     *,
     dataframe: pd.DataFrame | None = None,
 ) -> tuple[str, gr.Checkbox, str, gr.Checkbox]:
     """Ask the two dataset-scope confirmations without creating event loops."""
-    if not csv_path or not target or not names or target == names or smiles_column in {target, names}:
+    if not csv_path:
         return _empty_scope_controls()
     try:
         if dataframe is None:
             dataframe = _read_csv(csv_path)
-        descriptors, issues = _dataset_validation_issues(
-            dataframe, target, names, smiles_column, problem_type
-        )
     except ValueError:
         return _empty_scope_controls()
-    if issues:
+    descriptor_count = max(0, len(_descriptor_columns(dataframe, None, None)) - 2)
+    if len(dataframe) > MAX_ROWS or descriptor_count > MAX_DESCRIPTORS:
         return _empty_scope_controls()
+    split_note = (
+        'The <code>Set</code> split column is excluded from this count. '
+        if _set_column(dataframe) is not None else ''
+    )
     return (
         (
             '<div class="input-status-panel caution descriptor-scope-needed">'
             '<div class="input-status-title">&#9888; Input check — confirm final descriptors</div>'
-            f'<p>This CSV currently contains <strong>{len(descriptors):,} final numerical '
-            'descriptor(s)</strong>. It must include only the descriptors used by the '
+            f'<p>Assuming one name/ID column and one target column, this CSV contains '
+            f'<strong>{descriptor_count:,} final descriptor column(s)</strong>. '
+            f'{split_note}'
+            'It must include only the descriptors used by the '
             'fitted model—not the original descriptor library or variables removed during '
             'feature selection.</p></div>'
         ),
@@ -1174,7 +990,7 @@ def _dataset_scope_controls(
             value=False,
             visible=True,
             label=(
-                f"I confirm that these {len(descriptors):,} final descriptors are "
+                f"I confirm that these {descriptor_count:,} final descriptors are "
                 "exactly those used by the fitted model."
             ),
             elem_id="descriptor-scope-confirmation",
@@ -1206,31 +1022,64 @@ def _dataset_preview_row_count(dataframe: pd.DataFrame) -> int:
                max(1, DATASET_PREVIEW_MAX_CELLS // max(1, len(dataframe.columns))))
 
 
+def _setup_selection_status(target=None, names=None, problem_type=None) -> str:
+    """Treat unfinished setup as guidance rather than a failed input check."""
+    missing = []
+    if not target:
+        missing.append("target values column")
+    if not names:
+        missing.append("name column")
+    if not problem_type:
+        missing.append("problem type")
+    choices = ", ".join(missing[:-1]) + " and " + missing[-1] if len(missing) > 1 else missing[0]
+    return (
+        '<div class="input-status-panel info setup-selection-needed" role="status">'
+        '<div class="input-status-title">Complete evaluation setup</div>'
+        f'<p>Please select {choices}.</p></div>'
+    )
+
+
+def _uploaded_dataset_status(dataframe: pd.DataFrame) -> str:
+    descriptor_count = max(0, len(_descriptor_columns(dataframe, None, None)) - 2)
+    split_note = (
+        ' assuming one name/ID column and one target column, with one '
+        '<code>Set</code> split column excluded '
+        f'(<strong>{len(dataframe.columns):,} total columns</strong>)'
+        if _set_column(dataframe) is not None else ''
+    )
+    return (
+        '<div class="input-status-panel pass dataset-loaded" role="status">'
+        '<div class="input-status-title">&#10003; Dataset loaded correctly</div>'
+        f'<p>CSV loaded: <strong>{len(dataframe):,} entries</strong>, '
+        f'<strong>{descriptor_count:,} descriptors</strong>{split_note}.</p>'
+        '<p>Click the <strong>Dataset preview</strong> box to view the first '
+        f'{_dataset_preview_row_count(dataframe):,} rows. To load a different CSV, first '
+        'remove this one using the × above.</p></div>'
+    )
+
+
 def _loaded_dataset_status(
     dataframe: pd.DataFrame,
     target: str,
     names: str,
-    smiles_column: str | None,
     problem_type: str | None,
     model_source: str | None = MODEL_SOURCE_DEFAULT,
 ) -> tuple[str, bool]:
-    descriptors, issues = _dataset_validation_issues(
+    _, issues = _dataset_validation_issues(
         dataframe,
         target,
         names,
-        smiles_column,
         problem_type,
     )
-    columns = [str(column) for column in dataframe.columns]
-    model_issue = _model_configuration_issue(str(problem_type or ""), model_source)
-    if model_issue:
-        issues.append(model_issue)
+    if problem_type not in {"Regression", "Classification"}:
+        issues.append("Select Regression or Classification as the problem type.")
     summary = (
-        f"CSV loaded: <strong>{len(dataframe):,} entries</strong>, "
-        f"<strong>{len(descriptors):,} descriptors</strong> and "
-        f"{len(columns):,} total columns. Showing the first "
-        f"{_dataset_preview_row_count(dataframe):,} rows. To load a different CSV, first "
-        "remove this one using the × above."
+        "The name/ID column, target values column or problem type could not be validated. "
+        "Correct the issues below."
+        if issues else
+        f"The name/ID column (<strong>{html.escape(names)}</strong>), "
+        f"target values column (<strong>{html.escape(target)}</strong>) and "
+        f"problem type (<strong>{html.escape(problem_type)}</strong>) were loaded correctly."
     )
     set_columns = [column for column in dataframe.columns if str(column).strip().lower() == "set"]
     if set_columns:
@@ -1245,25 +1094,24 @@ def _loaded_dataset_status(
             )
         else:
             summary += (
-                "<br><strong>Set column detected</strong> without <code>Test</code> rows: it is "
-                "ignored and CheckML's standardized split is used."
+                "<br><strong>Set column detected</strong> without <code>Test</code> rows. "
+                "Add a valid Test partition or remove the Set column before evaluating."
             )
-    return _input_check_panel(not issues, summary, issues), not issues
+    return _input_check_panel(not issues, summary, issues, check_name="Setup"), not issues
 
 
 # Points users to where the column roles are chosen (the summary is rendered as HTML).
 _COLUMN_SELECTION_HINT = (
-    "Choose the columns in <strong>2 · Evaluation setup</strong> (Target column, "
-    "Name / ID column and SMILES column)."
+    "Choose the columns in <strong>2 · Evaluation setup</strong> (Target column and "
+    "Name / ID column)."
 )
 
 
-def validate_training_selection(
+def _validate_training_selection(
     csv_path: str | None,
     target: str | None,
     names: str | None,
-    smiles_column: str | None,
-    problem_type: str,
+    problem_type: str | None,
     model_source: str,
     confirm_problem_type: bool = False,
     confirm_descriptor_count: bool = False,
@@ -1274,18 +1122,20 @@ def validate_training_selection(
     checkml_version: str | None = None,
     *,
     dataframe: pd.DataFrame | None = None,
-) -> tuple[str, gr.Button]:
+    confirm_user_split: bool = False,
+) -> tuple[str, gr.Button, str]:
     """Re-check data whenever the user changes its column interpretation."""
     if not csv_path:
         # Leave the status panel alone: a rejected upload clears the file and its
         # column dropdowns, and those change events must not replace the rejection
         # message. The file widget's clear handler restores the initial message.
-        return gr.skip(), gr.Button(interactive=False)
+        return gr.skip(), gr.Button(interactive=False), ""
     filename_issue = _csv_filename_issue(csv_path)
     if filename_issue:
         return (
-            _input_check_panel(False, "The CSV file name is not supported.", [filename_issue]),
+            _input_check_panel(False, "The CSV file name is not supported.", [filename_issue], check_name="Setup"),
             gr.Button(interactive=False),
+            "",
         )
     # Upload/clear updates can briefly leave a captured request with a file but
     # no column roles. Check the file first so a late response cannot replace
@@ -1295,24 +1145,17 @@ def validate_training_selection(
             dataframe = _read_csv(csv_path)
     except ValueError as exc:
         return (
-            _input_check_panel(False, "The CSV could not be validated.", [str(exc)]),
+            _input_check_panel(False, "The CSV could not be validated.", [str(exc)], check_name="Setup"),
             gr.Button(interactive=False),
+            "",
         )
-    if not target or not names:
+    if not target or not names or not problem_type:
         return (
-            _input_check_panel(
-                False,
-                "The CSV is loaded, but its required columns are not configured. "
-                + _COLUMN_SELECTION_HINT,
-                [
-                    "Your CSV must include two separate required columns: Name/ID (a name or identifier for each datapoint) and Target (the output value to predict), in addition to the model descriptors.",
-                    "SMILES is optional and must be a separate column. It cannot be used as the Name/ID column.",
-                    "If your CSV has SMILES and Target but no names, add a Name/ID column with identifiers such as sample_1, sample_2, etc., upload the updated CSV and select the corresponding columns.",
-                ],
-            ),
+            _setup_selection_status(target, names, problem_type),
             gr.Button(interactive=False),
+            "",
         )
-    if target == names or smiles_column in {target, names}:
+    if target == names:
         return (
             _input_check_panel(
                 False,
@@ -1320,16 +1163,23 @@ def validate_training_selection(
                 + _COLUMN_SELECTION_HINT,
                 [
                     "Your CSV must include a Name/ID column (a name or identifier for each datapoint) and a separate Target column (the output value to predict), in addition to the model descriptors.",
-                    "SMILES is optional. If included, it must be a third, separate column: it cannot also be selected as Name/ID or Target.",
-                    "If you only have SMILES and Target, add a Name/ID column with identifiers such as sample_1, sample_2, etc., upload the updated CSV and select the corresponding columns.",
                 ],
+                check_name="Setup",
             ),
             gr.Button(interactive=False),
+            "",
         )
     try:
         status, valid = _loaded_dataset_status(
-            dataframe, target, names, smiles_column, problem_type, model_source
+            dataframe, target, names, problem_type, model_source
         )
+    except ValueError as exc:
+        return _input_check_panel(False, "The CSV could not be validated.", [str(exc)], check_name="Setup"), gr.Button(interactive=False), ""
+    model_status = ""
+    try:
+        model_issue = _model_configuration_issue(problem_type, model_source)
+        if valid and model_issue:
+            raise ValueError(model_issue)
         if valid and model_source == MODEL_SOURCE_CSV:
             if not model_params_csv:
                 raise ValueError("Upload the model hyperparameters CSV before evaluating.")
@@ -1337,25 +1187,32 @@ def validate_training_selection(
         elif valid and model_source == MODEL_SOURCE_PICKER:
             _picker_params_dataframe(sklearn_model, model_parameter_table, problem_type, checkml_version or BACKENDS.default_id)
     except ValueError as exc:
-        return (
-            _input_check_panel(False, "The CSV could not be validated.", [str(exc)]),
-            gr.Button(interactive=False),
-        )
+        model_status = _input_check_panel(False, "The model configuration could not be validated.", [str(exc)])
+    type_warning = valid and _problem_type_warning(dataframe[target], problem_type)
     return (
-        status,
+        "" if type_warning and not confirm_problem_type else status,
         gr.Button(interactive=bool(
-            valid and confirm_descriptor_count and confirm_datapoint_count
-            and (confirm_problem_type or not _problem_type_warning(dataframe[target], problem_type))
+            valid and not model_status and confirm_descriptor_count and confirm_datapoint_count
+            and (_set_column(dataframe) is None or confirm_user_split)
+            and (confirm_problem_type or not type_warning)
         )),
+        model_status,
     )
 
 
-def validate_training_request(request: str, *selection) -> dict:
+def validate_training_selection(*selection, **options) -> tuple[str, gr.Button]:
+    """Keep the direct validation API while the web displays each check in its step."""
+    status, button, model_status = _validate_training_selection(*selection, **options)
+    return model_status or status, button
+
+
+def validate_training_request(request: str, *selection, confirm_user_split: bool = False) -> dict:
     """Return a tagged result; never publish an asynchronous check directly."""
-    status, button = validate_training_selection(*selection)
+    status, button, model_status = _validate_training_selection(*selection, confirm_user_split=confirm_user_split)
     return {
         "request": request,
         "status": status if isinstance(status, str) else None,
+        "model_status": model_status,
         "valid": button.constructor_args.get("interactive") is True,
     }
 
@@ -1369,31 +1226,34 @@ def validate_training_snapshot(
     Column/estimator membership is checked by our validation against the CSV
     and sklearn, so an old request during a clear cannot raise a Gradio error.
     """
+    confirm_user_split = False
     if len(selection) == 12:
+        *selection, confirm_user_split = selection
+    catalog_issue = None
+    if len(selection) == 11:
         *controls, estimator, table, version, catalog_key = selection
-        if controls[4] in {MODEL_SOURCE_PICKER, MODEL_SOURCE_CSV} and not catalog_key:
-            return {"request": request, "valid": False, "status": _input_check_panel(
-                False, "Model settings are loading or unavailable for the selected CheckML version.",
-                ["Wait for the model options to finish loading before evaluating."],
-            ) if csv_path else None}
-        if controls[4] == MODEL_SOURCE_PICKER and catalog_key != json.dumps([version, controls[3], estimator], separators=(",", ":")):
-            return {"request": request, "valid": False, "status": _input_check_panel(
-                False, "Model settings do not match the selected CheckML version.",
-                ["Wait for the model options to finish loading."],
-            ) if csv_path else None}
+        if all(controls[:3]) and controls[3] in {MODEL_SOURCE_PICKER, MODEL_SOURCE_CSV} and not catalog_key:
+            catalog_issue = "Model settings are loading or unavailable for the selected CheckML version."
+        if all(controls[:3]) and controls[3] == MODEL_SOURCE_PICKER and catalog_key != json.dumps([version, controls[2], estimator], separators=(",", ":")):
+            catalog_issue = "Model settings do not match the selected CheckML version."
     else:
         *controls, estimator, table = selection
         version = None
     if isinstance(table, dict):
         table = table.get("data")
-    return validate_training_request(
+    result = validate_training_request(
         request, csv_path, *controls, model_params_csv, estimator, table, version,
+        confirm_user_split=confirm_user_split,
     )
+    if catalog_issue:
+        result.update(valid=False, model_status=_input_check_panel(
+            False, catalog_issue, ["Wait for the model options to finish loading before evaluating."],
+        ) if csv_path else "")
+    return result
 
 
 def _unloaded_dataset_controls(
     status: str,
-    distribution: go.Figure,
     *,
     remove_file: bool = False,
 ) -> tuple[object, ...]:
@@ -1401,18 +1261,20 @@ def _unloaded_dataset_controls(
         pd.DataFrame(),
         *_empty_column_controls(),
         status,
-        distribution,
         gr.Button(interactive=False),
         None if remove_file else gr.skip(),
         "",
         _problem_confirmation_checkbox(),
         *_empty_scope_controls(),
+        _setup_selection_status(),
+        gr.Radio(value=None),
+        *_user_split_controls(),
     )
 
 
 def inspect_training_csv(
     csv_path: str | None,
-    problem_type: str = "Regression",
+    problem_type: str | None = None,
     model_source: str = MODEL_SOURCE_DEFAULT,
     model_params_csv: str | None = None,
     sklearn_model: str | None = None,
@@ -1431,7 +1293,6 @@ def inspect_training_csv(
                 "The uploaded CSV was rejected because its file name is not supported.",
                 [filename_issue],
             ),
-            _empty_distribution_figure("The rejected CSV was not loaded."),
         )
 
     try:
@@ -1444,42 +1305,25 @@ def inspect_training_csv(
                 [str(exc)],
                 rejected=True,
             ),
-            _empty_distribution_figure("The data distribution is unavailable."),
             remove_file=True,
         )
 
     columns = [str(column) for column in dataframe.columns]
-    names_value = _guess_column(
-        columns, ("name", "names", "id", "entry", "code", "compound")
-    )
-    target_value = _guess_column(
-        columns,
-        ("target", "target_values", "y", "response", "property", "activity"),
-    )
-    smiles_value = _guess_column(
-        columns,
-        ("smiles", "canonical_smiles", "isomeric_smiles", "canonical smiles"),
-    )
-
-    if names_value is None:
-        names_value = columns[0]
-    if target_value is None:
-        target_value = next(
-            (column for column in columns if column != names_value), columns[0]
-        )
-
-    descriptors = _descriptor_columns(
-        dataframe, target_value, names_value, smiles_value
-    )
+    # Column roles must always be chosen explicitly, including on replacement uploads.
+    target_value = names_value = None
+    # Before roles are selected, reject only datasets that cannot fit even with
+    # two required metadata columns. Validation
+    # checks the actual descriptor count once the user assigns those roles.
+    minimum_descriptors = max(0, len(_descriptor_columns(dataframe, None, None)) - 2)
     limit_issues: list[str] = []
     if len(dataframe) > MAX_ROWS:
         limit_issues.append(
             f"The dataset contains {len(dataframe):,} entries; the online limit is "
             f"{MAX_ROWS:,}."
         )
-    if len(descriptors) > MAX_DESCRIPTORS:
+    if minimum_descriptors > MAX_DESCRIPTORS:
         limit_issues.append(
-            f"The dataset contains {len(descriptors):,} descriptors; the online limit "
+            f"The dataset contains at least {minimum_descriptors:,} descriptors; the online limit "
             f"is {MAX_DESCRIPTORS:,}."
         )
     if limit_issues:
@@ -1490,246 +1334,32 @@ def inspect_training_csv(
                 limit_issues,
                 rejected=True,
             ),
-            _empty_distribution_figure("The rejected CSV was not loaded."),
             remove_file=True,
         )
-
-    status, evaluation_button = validate_training_selection(
-        csv_path,
-        target_value,
-        names_value,
-        smiles_value,
-        problem_type,
-        model_source,
-        model_params_csv=model_params_csv,
-        sklearn_model=sklearn_model,
-        model_parameter_table=model_parameter_table,
-        checkml_version=checkml_version,
-        dataframe=dataframe,
-    )
 
     return (
         dataframe.head(_dataset_preview_row_count(dataframe)),
         gr.Dropdown(choices=columns, value=target_value, interactive=True),
         gr.Dropdown(choices=columns, value=names_value, interactive=True),
-        gr.Dropdown(choices=columns, value=smiles_value, interactive=True),
-        status,
-        _distribution_figure(dataframe, target_value, problem_type),
-        evaluation_button,
+        _uploaded_dataset_status(dataframe),
+        gr.Button(interactive=False),
         gr.skip(),
-        *_problem_type_controls(csv_path, target_value, problem_type, dataframe=dataframe),
-        *_dataset_scope_controls(
-            csv_path, target_value, names_value, smiles_value, problem_type, dataframe=dataframe,
-        ),
+        "", _problem_confirmation_checkbox(),
+        *_dataset_scope_controls(csv_path, dataframe=dataframe),
+        _setup_selection_status(),
+        gr.Radio(value=None),
+        *_user_split_controls(dataframe),
     )
 
 
 def reset_training_csv() -> tuple[object, ...]:
     """Reset dataset-dependent controls when the user clears the file widget."""
-    return _unloaded_dataset_controls(_initial_upload_message(), _empty_distribution_figure())
+    return _unloaded_dataset_controls(_initial_upload_message())
 
 
 def _dataset_preview_visibility(dataframe: pd.DataFrame) -> gr.Accordion:
     """Offer a collapsed preview only when the uploaded data is available."""
     return gr.Accordion(visible=not dataframe.empty, open=False)
-
-
-def _empty_distribution_figure(
-    message: str = "Upload a CSV to see the target distribution.",
-) -> go.Figure:
-    figure = go.Figure()
-    figure.add_annotation(
-        text="<br>".join(html.escape(line) for line in textwrap.wrap(message, width=38)),
-        x=0.5,
-        y=0.5,
-        xref="paper",
-        yref="paper",
-        showarrow=False,
-        font={"color": "#111827", "size": 14},
-    )
-    figure.update_layout(
-        height=300,
-        margin={"l": 45, "r": 20, "t": 38, "b": 42},
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#ffffff",
-        xaxis={"visible": False},
-        yaxis={"visible": False},
-    )
-    return figure
-
-
-def _report_axis(title: str) -> dict[str, object]:
-    """Axis styling that mirrors the white ROBERT report figures."""
-    return {
-        "title": {"text": title, "font": {"color": "#111827", "size": 14}},
-        "tickfont": {"color": "#111827", "size": 12},
-        "gridcolor": "rgba(148,163,184,.32)",
-        "linecolor": "#111827",
-        "linewidth": 1.2,
-        "mirror": True,
-        "ticks": "outside",
-        "tickcolor": "#111827",
-        "zerolinecolor": "rgba(17,24,39,.35)",
-    }
-
-
-def _distribution_figure(
-    dataframe: pd.DataFrame, target: str | None, problem_type: str = "Regression",
-) -> go.Figure:
-    """Describe the selected target without guessing or silently omitting data."""
-    if not target or target not in dataframe.columns:
-        return _empty_distribution_figure("Choose a target column to see its distribution.")
-    if problem_type not in ("Regression", "Classification"):
-        return _empty_distribution_figure("Choose Regression or Classification to see the target distribution.")
-
-    values = dataframe[target]
-    missing_mask = _missing_mask(values)
-    non_missing = values.loc[~missing_mask]
-    if non_missing.empty:
-        return _empty_distribution_figure(f"{target} contains no non-missing values.")
-
-    figure = go.Figure()
-    marker = {"color": "#2454c6", "line": {"color": "#19419e", "width": 1}}
-    xaxis = {**_report_axis(html.escape(str(target))), "automargin": True}
-    yaxis = {**_report_axis("Datapoints"), "automargin": True}
-    height, top_margin = 320, 72
-    note = ""
-
-    if problem_type == "Regression":
-        numeric = pd.to_numeric(non_missing, errors="coerce")
-        invalid = int(numeric.isna().sum())
-        if invalid:
-            return _empty_distribution_figure(
-                f"Regression requires numeric targets: {invalid:,} non-numeric value(s) found. "
-                "Correct the CSV or select Classification for class labels."
-            )
-        if not np.isfinite(numeric.to_numpy(dtype=float)).all():
-            return _empty_distribution_figure("The target contains infinite values. Correct the CSV to see its distribution.")
-        bin_count = max(8, min(36, round(len(numeric) ** 0.5)))
-        figure.add_trace(
-            go.Histogram(
-                x=numeric.to_numpy(dtype=float),
-                nbinsx=bin_count,
-                marker=marker,
-                hovertemplate="Range: %{x}<br>Count: %{y}<extra></extra>",
-            )
-        )
-    else:
-        labels = non_missing.map(_classification_label)
-        counts = labels.value_counts(sort=False).sort_values(ascending=False, kind="stable")
-        class_count = len(counts)
-        shown = counts.head(29) if class_count > 30 else counts
-        names = shown.index.tolist()
-        frequencies = shown.astype(int).tolist()
-        colors = [marker["color"]] * len(shown)
-        note = f"All {len(non_missing):,} non-missing entries shown.<br>{class_count:,} classes."
-        if class_count > 30:
-            grouped_classes = class_count - len(shown)
-            grouped_entries = int(counts.iloc[len(shown):].sum())
-            grouped_label = f"Other ({grouped_classes:,} classes)"
-            # A real class named Other (or even the exact aggregate label) must
-            # retain its own bar and count. Stable keys also prevent Plotly from
-            # coercing numeric-looking class labels into a continuous axis.
-            while grouped_label in counts.index:
-                grouped_label += " (grouped)"
-            names.append(grouped_label)
-            frequencies.append(grouped_entries)
-            colors.append("#64748b")
-            note = (
-                f"Top 29 of {class_count:,} classes.<br>"
-                f"Other: {grouped_classes:,} classes · {grouped_entries:,} entries.<br>"
-                f"All {len(non_missing):,} non-missing entries are included."
-            )
-        keys = [f"class_{index}" for index in range(len(names))]
-        horizontal = len(names) > 12 or any(len(name) > 18 for name in names)
-        max_label = 22 if horizontal else 18
-        ticktext = [html.escape(name if len(name) <= max_label else name[:max_label - 1] + "…") for name in names]
-        if any(len(name) > max_label for name in names):
-            note += "<br>Hover or tap bars for full labels."
-        full_names = [html.escape(name) for name in names]
-        figure.add_trace(
-            go.Bar(
-                x=frequencies if horizontal else keys,
-                y=keys if horizontal else frequencies,
-                orientation="h" if horizontal else "v",
-                customdata=full_names,
-                text=frequencies,
-                textposition="outside",
-                textfont={"color": "#111827", "size": 12},
-                cliponaxis=False,
-                marker={**marker, "color": colors},
-                hovertemplate=(
-                    "Class: %{customdata}<br>Count: %{x}<extra></extra>" if horizontal else
-                    "Class: %{customdata}<br>Count: %{y}<extra></extra>"
-                ),
-            )
-        )
-        category_axis = {
-            "type": "category", "tickmode": "array", "tickvals": keys, "ticktext": ticktext,
-            "categoryorder": "array", "categoryarray": keys,
-        }
-        if horizontal:
-            xaxis, yaxis = yaxis, xaxis
-            yaxis.update(category_axis, autorange="reversed")
-            height = max(380, len(names) * 24 + 160)
-            xaxis["rangemode"] = "tozero"
-            xaxis["range"] = [0, max(frequencies) * 1.25]
-            xaxis["dtick"] = 1 if max(frequencies) < 6 else None
-        else:
-            xaxis.update(category_axis)
-            yaxis["rangemode"] = "tozero"
-            yaxis["range"] = [0, max(frequencies) * 1.25]
-            yaxis["dtick"] = 1 if max(frequencies) < 6 else None
-        top_margin += (note.count("<br>") + 1) * 16
-
-    missing = int(missing_mask.sum())
-    subtitle = f"n = {len(non_missing):,} · missing = {missing:,}"
-    figure.update_layout(
-        title={
-            "text": "Target distribution",
-            "subtitle": {
-                "text": f"{problem_type} · {subtitle}" + ("<br>" + note if note else ""),
-                "font": {"color": "#111827", "size": 12},
-            },
-            "x": 0.02,
-            "y": 1,
-            "yanchor": "top",
-            "pad": {"t": 12},
-            "font": {"color": "#111827", "size": 15},
-        },
-        height=height,
-        bargap=0.08,
-        margin={"l": 62, "r": 22, "t": top_margin, "b": 58},
-        template="plotly_white",
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#ffffff",
-        showlegend=False,
-        hoverlabel={
-            "bgcolor": "#ffffff",
-            "bordercolor": "#2454c6",
-            "font": {"color": "#111827", "size": 13},
-        },
-        xaxis=xaxis,
-        yaxis=yaxis,
-    )
-    return figure
-
-
-def update_distribution(
-    csv_path: str | None, target: str | None, problem_type: str = "Regression",
-) -> go.Figure:
-    if not csv_path:
-        return _empty_distribution_figure()
-    try:
-        dataframe = _read_csv(csv_path)
-    except ValueError as exc:
-        return _empty_distribution_figure(str(exc))
-    return _distribution_figure(dataframe, target, problem_type)
-
-
-def update_distribution_selection(csv_path: str | None, selection: dict) -> go.Figure:
-    """Capture dropdown values client-side; keep normal file preprocessing."""
-    return update_distribution(csv_path, selection.get("target"), selection.get("problem_type"))
 
 
 def _estimator_names(problem_type: str, checkml_version: str | None = None) -> list[str]:
@@ -1794,16 +1424,6 @@ def _build_command(
     if model_file_name:
         command.extend(["--model_file", model_file_name])
     return command
-
-
-def _collect_figures(run_directory: Path) -> list[tuple[str, str]]:
-    extensions = {".png", ".jpg", ".jpeg"}
-    paths = sorted(
-        path
-        for path in run_directory.rglob("*")
-        if path.is_file() and path.suffix.lower() in extensions
-    )[:MAX_GALLERY_IMAGES]
-    return [(str(path), path.name) for path in paths]
 
 
 def _collect_reports(run_directory: Path) -> list[Path]:
@@ -2173,7 +1793,6 @@ def _warning_cards(items: list[tuple[str, str]], empty_text: str) -> str:
             f'<span class="warning-label">{severity} warning</span>'
             '<span class="warning-toggle" aria-hidden="true"></span></span>'
             f'<span class="warning-text">{html.escape(warning)}</span>'
-            '<span class="warning-hint">Click to view explanation and suggested actions</span>'
             '</summary>'
             f'{guidance_html(warning)}</details>'
         )
@@ -2620,706 +2239,6 @@ def _diagnostic_dashboard(
     return f'<div class="checkml-dashboard">{"".join(model_blocks)}</div>'
 
 
-def _empty_interactive_figure(message: str = "Interactive results will appear here.") -> go.Figure:
-    """Create a branded placeholder instead of an empty plotting canvas."""
-    figure = go.Figure()
-    figure.add_annotation(
-        text=message,
-        x=0.5,
-        y=0.5,
-        xref="paper",
-        yref="paper",
-        showarrow=False,
-        font={"color": "#64748b", "size": 15},
-    )
-    figure.update_layout(
-        height=520,
-        margin={"l": 30, "r": 30, "t": 35, "b": 30},
-        paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="rgba(0,0,0,0)",
-        xaxis={"visible": False},
-        yaxis={"visible": False},
-    )
-    return figure
-
-
-def _prediction_store(
-    run_directory: Path,
-    target: str,
-    names: str,
-    smiles_column: str | None,
-    problem_type: str,
-    training_data: pd.DataFrame,
-    external_data: pd.DataFrame | None,
-) -> dict[str, object]:
-    """Collect prediction tables and register structures without drawing them."""
-    lookup_frames = [training_data]
-    if external_data is not None:
-        lookup_frames.append(external_data)
-
-    smiles_lookup: dict[str, str] = {}
-    if smiles_column:
-        for frame in lookup_frames:
-            if names not in frame.columns or smiles_column not in frame.columns:
-                continue
-            for identifier, smiles in zip(frame[names], frame[smiles_column]):
-                if pd.notna(identifier) and pd.notna(smiles):
-                    smiles_lookup.setdefault(str(identifier), str(smiles))
-
-    predict_directory = run_directory / "PREDICT"
-    candidates = sorted(predict_directory.glob("*.csv"))
-    candidates.extend(sorted((predict_directory / "csv_test").glob("*.csv")))
-    tables: dict[str, list[dict[str, object]]] = {}
-    predicted_column = f"{target}_pred"
-    sd_column = f"{target}_pred_sd"
-    for path in candidates:
-        try:
-            dataframe = pd.read_csv(path)
-        except (OSError, ValueError, pd.errors.ParserError):
-            continue
-        if target not in dataframe.columns or predicted_column not in dataframe.columns:
-            continue
-
-        frame = dataframe.copy()
-        frame["__id"] = (
-            frame[names].astype(str)
-            if names in frame.columns
-            else pd.Series([f"Point {index + 1}" for index in range(len(frame))])
-        )
-        if smiles_column and smiles_column in frame.columns:
-            frame["__smiles"] = frame[smiles_column].fillna("").astype(str)
-        else:
-            frame["__smiles"] = frame["__id"].map(smiles_lookup).fillna("")
-        frame["__structure_url"] = ""
-        frame["__set"] = (
-            frame["Set"].fillna("Unassigned").astype(str)
-            if "Set" in frame.columns
-            else "External"
-        )
-        frame["__actual"] = frame[target]
-        frame["__predicted"] = frame[predicted_column]
-        frame["__sd"] = frame[sd_column] if sd_column in frame.columns else None
-        actual_numeric = pd.to_numeric(frame["__actual"], errors="coerce")
-        predicted_numeric = pd.to_numeric(frame["__predicted"], errors="coerce")
-        frame["__residual"] = predicted_numeric - actual_numeric
-        frame["__row"] = range(len(frame))
-
-        # These values come from the arrays used by ROBERT's own plotting
-        # functions.  Missing capture files deliberately produce an unavailable
-        # interactive diagnostic instead of substituting a different formula.
-        capture_columns = {
-            "__outlier_scaled": None,
-            "__outlier_t_value": None,
-            "__outlier_axis_limit": None,
-            "__outlier_set": None,
-            "__leverage": None,
-            "__std_residual": None,
-            "__leverage_threshold": None,
-            "__ad_set": None,
-        }
-        for column, default in capture_columns.items():
-            frame[column] = default
-
-        capture_specs = [
-            (
-                path.with_name(f"Interactive_outliers_{path.stem}.csv"),
-                [
-                    "__outlier_scaled",
-                    "__outlier_t_value",
-                    "__outlier_axis_limit",
-                    "__outlier_set",
-                ],
-            ),
-            (
-                path.with_name(f"Interactive_williams_{path.stem}.csv"),
-                [
-                    "__leverage",
-                    "__std_residual",
-                    "__leverage_threshold",
-                    "__ad_set",
-                ],
-            ),
-        ]
-        for capture_path, capture_names in capture_specs:
-            if not capture_path.is_file():
-                continue
-            try:
-                captured = pd.read_csv(capture_path)
-                if "__row" not in captured.columns:
-                    continue
-                captured = captured.drop_duplicates("__row").set_index("__row")
-                for column in capture_names:
-                    if column in captured.columns:
-                        frame[column] = frame["__row"].map(captured[column])
-            except (OSError, ValueError, pd.errors.ParserError):
-                continue
-
-        columns = [
-            "__row",
-            "__id",
-            "__set",
-            "__actual",
-            "__predicted",
-            "__residual",
-            "__outlier_scaled",
-            "__outlier_t_value",
-            "__outlier_axis_limit",
-            "__outlier_set",
-            "__std_residual",
-            "__leverage",
-            "__leverage_threshold",
-            "__ad_set",
-            "__sd",
-            "__structure_url",
-            "__smiles",
-        ]
-        clean_frame = frame[columns].astype(object).where(pd.notna(frame[columns]), None)
-        label = path.relative_to(run_directory).with_suffix("").as_posix()
-        tables[label] = clean_frame.to_dict(orient="records")
-
-    try:
-        structure_urls = PREVIEW_ASSETS.molecules(
-            record["__smiles"] for records in tables.values() for record in records
-        )
-    except (OSError, ValueError):
-        # Optional previews must not discard successful evaluation results if
-        # the image cache is unavailable (for example, exhausted temporary disk).
-        structure_urls = {}
-    for records in tables.values():
-        for record in records:
-            record["__structure_url"] = structure_urls.get(str(record.pop("__smiles") or "").strip(), "")
-    return {
-        "target": target,
-        "problem_type": problem_type,
-        "smiles_column": smiles_column or "",
-        "run_id": run_directory.name,
-        "tables": tables,
-    }
-
-
-def _classification_label(value: object) -> str:
-    """Keep numeric class labels consistent across CSV dtypes and the inspector."""
-    if value is None or pd.isna(value):
-        return "Missing"
-    if isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_)):
-        return str(int(value))
-    if isinstance(value, (float, np.floating)) and np.isfinite(value) and float(value).is_integer():
-        return str(int(value))
-    return str(value)
-
-
-def _inspector_point(record: dict, row_index: int, source_key: str, classification: bool = False) -> list:
-    """Shared, display-only metadata for plots and the keyboard inspector."""
-    def number(key):
-        value = _json_float(record.get(key))
-        return "—" if value is None else f"{value:.4g}"
-
-    def observed(key):
-        value = record.get(key)
-        return _classification_label(value) if classification else "—" if value is None else str(value)
-
-    return [
-        row_index, str(record.get("__id", f"Point {row_index + 1}")),
-        str(record.get("__set", "") or ""), str(record.get("__structure_url", "") or ""),
-        number("__residual"), number("__sd"), observed("__actual"), observed("__predicted"),
-        source_key, number("__std_residual"), number("__leverage"),
-        number("__outlier_scaled"), str(record.get("__ad_set") or "—"),
-    ]
-
-
-def _plot_prediction_source(
-    source: str | None,
-    store: dict[str, object] | None,
-    view: str = "Observed vs predicted",
-) -> go.Figure:
-    """Build synchronized prediction, outlier and applicability-domain plots."""
-    if not source or not store:
-        return _empty_interactive_figure()
-    tables = store.get("tables", {})
-    if not isinstance(tables, dict) or source not in tables:
-        return _empty_interactive_figure("No compatible prediction table was found.")
-
-    records = tables[source]
-    if not isinstance(records, list) or not records:
-        return _empty_interactive_figure("The selected prediction table is empty.")
-    dataframe = pd.DataFrame(records)
-    target = str(store.get("target", "Target"))
-    problem_type = str(store.get("problem_type", "Regression"))
-    if view not in INTERACTIVE_VIEWS:
-        view = INTERACTIVE_VIEWS[0]
-    if problem_type == "Classification" and view != INTERACTIVE_VIEWS[0]:
-        return _empty_interactive_figure(
-            f"{view} is available for regression models only."
-        )
-    if problem_type == "Classification" and view == INTERACTIVE_VIEWS[0]:
-        # An observed-vs-predicted scatter collapses classification results into
-        # a handful of corners. A confusion matrix retains the full result and
-        # exposes the cases in each observed/predicted combination on hover.
-        actual_labels = dataframe["__actual"].map(_classification_label)
-        predicted_labels = dataframe["__predicted"].map(_classification_label)
-        labels = list(dict.fromkeys(actual_labels.tolist() + predicted_labels.tolist()))
-        matrix = [[0 for _ in labels] for _ in labels]
-        cell_points: list[list[list[str]]] = [
-            [[] for _ in labels] for _ in labels
-        ]
-        label_index = {label: index for index, label in enumerate(labels)}
-        for row_index, (actual, predicted) in enumerate(zip(actual_labels, predicted_labels)):
-            actual_index = label_index[actual]
-            predicted_index = label_index[predicted]
-            matrix[actual_index][predicted_index] += 1
-            identifier = html.escape(str(dataframe.iloc[row_index]["__id"]))
-            set_name = html.escape(str(dataframe.iloc[row_index]["__set"]))
-            cell_points[actual_index][predicted_index].append(
-                f"{identifier} ({set_name})"
-            )
-
-        source_key = f"{store.get('run_id', '')}::{source}"
-        hover_details: list[list[list]] = []
-        for actual_index, row in enumerate(cell_points):
-            detail_row: list[list] = []
-            for predicted_index, points in enumerate(row):
-                preview = "<br>".join(points[:18])
-                remainder = len(points) - len(points[:18])
-                if remainder:
-                    preview += f"<br>… and {remainder} more"
-                detail_row.append([
-                    "classification-cell", source_key, labels[actual_index], labels[predicted_index],
-                    len(points), f"Datapoints:<br>{preview or 'None'}",
-                ])
-            hover_details.append(detail_row)
-
-        figure = go.Figure(
-            data=go.Heatmap(
-                x=labels,
-                y=labels,
-                z=matrix,
-                customdata=hover_details,
-                colorscale=[[0, "#eff6ff"], [0.5, "#60a5fa"], [1, "#1d4ed8"]],
-                hovertemplate=(
-                    "Observed: %{y}<br>Predicted: %{x}<br>Cases: %{z}<br>"
-                    "%{customdata[5]}<extra></extra>"
-                ),
-                colorbar={"title": "Cases"},
-            )
-        )
-        figure.update_layout(
-            title={
-                "text": f"Confusion matrix · {source.replace('PREDICT/', '')}",
-                "x": 0.02,
-                "font": {"color": "#111827", "size": 16},
-            },
-            height=540,
-            margin={"l": 95, "r": 70, "t": 65, "b": 90},
-            paper_bgcolor="#ffffff",
-            plot_bgcolor="#ffffff",
-            font={"color": "#111827"},
-            hoverlabel={
-                "bgcolor": "#ffffff",
-                "bordercolor": "#111827",
-                "font": {"color": "#111827", "size": 13},
-                "align": "left",
-            },
-            uirevision=f"{source}:{view}",
-            xaxis={**_report_axis("Predicted class"), "side": "bottom"},
-            yaxis={**_report_axis("Observed class"), "autorange": "reversed"},
-        )
-        return figure
-    plot_sets = dataframe["__set"].fillna("Unassigned").astype(str)
-
-    actual_numeric = pd.to_numeric(dataframe["__actual"], errors="coerce")
-    predicted_numeric = pd.to_numeric(dataframe["__predicted"], errors="coerce")
-    numeric_plot = actual_numeric.notna().all() and predicted_numeric.notna().all()
-
-    source_key = f"{store.get('run_id', '')}::{source}"
-    customdata = [_inspector_point(record, index, source_key) for index, record in enumerate(records)]
-
-    tick_settings: dict[str, object] = {}
-    x_range: list[float] | None = None
-    y_range: list[float] | None = None
-    guide_shapes: list[dict[str, object]] = []
-    guide_annotations: list[dict[str, object]] = []
-    prediction_error_y: dict[str, object] | None = None
-
-    if view == "Observed vs predicted":
-        if numeric_plot:
-            x_values = actual_numeric.tolist()
-            y_values = predicted_numeric.tolist()
-            range_values = x_values + y_values
-            prediction_sd = pd.to_numeric(dataframe["__sd"], errors="coerce")
-            if problem_type == "Regression" and prediction_sd.notna().any():
-                ci_half_width = prediction_sd.abs() * 2
-                prediction_error_y = {
-                    "type": "data",
-                    "array": ci_half_width.fillna(0).tolist(),
-                    "visible": True,
-                    "color": "rgba(17,24,39,.58)",
-                    "thickness": 1.15,
-                    "width": 3,
-                }
-                range_values += (
-                    predicted_numeric - ci_half_width.fillna(0)
-                ).tolist()
-                range_values += (
-                    predicted_numeric + ci_half_width.fillna(0)
-                ).tolist()
-                guide_annotations.append(
-                    {
-                        "text": "Prediction uncertainty: ±2 SD",
-                        "x": 0.01,
-                        "xref": "paper",
-                        "y": 0.99,
-                        "yref": "paper",
-                        "showarrow": False,
-                        "font": {"color": "#111827", "size": 11},
-                        "xanchor": "left",
-                        "yanchor": "top",
-                        "bgcolor": "rgba(255,255,255,.78)",
-                    }
-                )
-            axis_min = min(range_values)
-            axis_max = max(range_values)
-            padding = max((axis_max - axis_min) * 0.06, 1e-9)
-            x_range = [axis_min - padding, axis_max + padding]
-            y_range = list(x_range)
-            guide_shapes.append(
-                {
-                    "type": "line",
-                    "x0": x_range[0],
-                    "x1": x_range[1],
-                    "y0": y_range[0],
-                    "y1": y_range[1],
-                    "line": {"color": "#111827", "dash": "dash", "width": 1.35},
-                }
-            )
-            x_title = f"Observed {target}"
-            y_title = f"Predicted {target}"
-        else:
-            labels = list(
-                dict.fromkeys(
-                    dataframe["__actual"].astype(str).tolist()
-                    + dataframe["__predicted"].astype(str).tolist()
-                )
-            )
-            label_codes = {label: index for index, label in enumerate(labels)}
-            offsets = [((index % 7) - 3) * 0.018 for index in range(len(dataframe))]
-            x_values = [
-                label_codes[str(value)] + offsets[index]
-                for index, value in enumerate(dataframe["__actual"])
-            ]
-            y_values = [
-                label_codes[str(value)] - offsets[index]
-                for index, value in enumerate(dataframe["__predicted"])
-            ]
-            x_range = [-0.35, max(len(labels) - 0.65, 0.35)]
-            y_range = list(x_range)
-            guide_shapes.append(
-                {
-                    "type": "line",
-                    "x0": x_range[0],
-                    "x1": x_range[1],
-                    "y0": y_range[0],
-                    "y1": y_range[1],
-                    "line": {"color": "#111827", "dash": "dash", "width": 1.35},
-                }
-            )
-            x_title, y_title = "Observed class", "Predicted class"
-            tick_settings = {
-                "tickmode": "array",
-                "tickvals": list(label_codes.values()),
-                "ticktext": labels,
-            }
-        hover_template = (
-            "<b>%{customdata[1]}</b><br>"
-            "Set: %{customdata[2]}<br>"
-            "Observed: %{customdata[6]}<br>"
-            "Predicted: %{customdata[7]}<extra></extra>"
-        )
-    elif view == "Outlier analysis":
-        scaled_errors = pd.to_numeric(
-            dataframe["__outlier_scaled"], errors="coerce"
-        )
-        if scaled_errors.notna().sum() != len(dataframe):
-            return _empty_interactive_figure(
-                "The outlier values were not captured for this model."
-            )
-        x_values = scaled_errors.tolist()
-        y_values = scaled_errors.tolist()
-        limit_values = pd.to_numeric(
-            dataframe["__outlier_axis_limit"], errors="coerce"
-        ).dropna()
-        threshold_values = pd.to_numeric(
-            dataframe["__outlier_t_value"], errors="coerce"
-        ).dropna()
-        limit = (
-            float(limit_values.iloc[0])
-            if not limit_values.empty
-            else max(2.5, float(scaled_errors.abs().max()) + 0.5)
-        )
-        threshold = float(threshold_values.iloc[0]) if not threshold_values.empty else 2.0
-        x_range = [-limit, limit]
-        y_range = [-limit, limit]
-        x_title = "SD of the errors"
-        y_title = "SD of the errors"
-        for lower, upper in ((threshold, limit), (-limit, -threshold)):
-            guide_shapes.append(
-                {
-                    "type": "rect",
-                    "x0": lower,
-                    "x1": upper,
-                    "y0": lower,
-                    "y1": upper,
-                    "fillcolor": "rgba(148,163,184,.28)",
-                    "line": {"width": 0},
-                    "layer": "below",
-                }
-            )
-        guide_annotations.append(
-            {
-                "text": f"Outlier threshold: ±{threshold:g} SD",
-                "x": 0.01,
-                "xref": "paper",
-                "y": 0.99,
-                "yref": "paper",
-                "showarrow": False,
-                "font": {"color": "#111827", "size": 11},
-                "xanchor": "left",
-                "yanchor": "top",
-            }
-        )
-        hover_template = (
-            "<b>%{customdata[1]}</b><br>"
-            "Set: %{customdata[2]}<br>"
-            "Error (SD units): %{customdata[11]}<extra></extra>"
-        )
-    else:
-        leverage = pd.to_numeric(dataframe["__leverage"], errors="coerce")
-        standardized = pd.to_numeric(dataframe["__std_residual"], errors="coerce")
-        if leverage.notna().sum() != len(dataframe) or standardized.notna().sum() != len(dataframe):
-            return _empty_interactive_figure(
-                "The Williams-plot values were not captured for this model."
-            )
-        plot_sets = dataframe["__ad_set"].fillna("Unassigned").astype(str)
-        x_values = leverage.tolist()
-        y_values = standardized.tolist()
-        threshold_values = pd.to_numeric(
-            dataframe["__leverage_threshold"], errors="coerce"
-        ).dropna()
-        leverage_threshold = (
-            float(threshold_values.iloc[0]) if not threshold_values.empty else 1.0
-        )
-        x_max = max(float(leverage.max()), leverage_threshold) * 1.1
-        y_limit = max(3.4, float(standardized.abs().max()) * 1.12)
-        x_range = [0, x_max]
-        y_range = [-y_limit, y_limit]
-        x_title = "Leverage (h)"
-        y_title = "Standardized residual"
-        for boundary in (-3, 3):
-            guide_shapes.append(
-                {
-                    "type": "line",
-                    "xref": "paper",
-                    "x0": 0,
-                    "x1": 1,
-                    "y0": boundary,
-                    "y1": boundary,
-                    "line": {"color": "#ef4444", "dash": "dash", "width": 1.5},
-                }
-            )
-        guide_shapes.append(
-            {
-                "type": "line",
-                "x0": leverage_threshold,
-                "x1": leverage_threshold,
-                "y0": y_range[0],
-                "y1": y_range[1],
-                "line": {"color": "#f59e0b", "dash": "dash", "width": 1.5},
-            }
-        )
-        guide_annotations.append(
-            {
-                "text": f"h* = {leverage_threshold:.3g}",
-                "x": leverage_threshold,
-                "y": 1,
-                "yref": "paper",
-                "showarrow": False,
-                "font": {"color": "#111827", "size": 11},
-                "xshift": 24,
-            }
-        )
-        hover_template = (
-            "<b>%{customdata[1]}</b><br>"
-            "AD set: %{customdata[12]}<br>"
-            "Leverage: %{customdata[10]}<br>"
-            "Std. residual: %{customdata[9]}<extra></extra>"
-        )
-
-    palette = {
-        "CV": "#2563eb",
-        "Test": "#ef4444",
-        "External": "#ef4444",
-        "Typical 80%": "#2563eb",
-        "High leverage 20%": "#ef4444",
-        "Unassigned": "#64748b",
-    }
-    discovered_sets = list(dict.fromkeys(plot_sets.tolist()))
-    fallback_colours = ["#2563eb", "#ef4444"]
-    colour_map = {
-        set_name: palette.get(set_name, fallback_colours[index % len(fallback_colours)])
-        for index, set_name in enumerate(discovered_sets)
-    }
-
-    figure = go.Figure()
-    for set_name in discovered_sets:
-        indices = [
-            index for index, value in enumerate(plot_sets.tolist()) if value == set_name
-        ]
-        set_error_y = None
-        if prediction_error_y is not None:
-            set_error_y = dict(prediction_error_y)
-            error_values = prediction_error_y.get("array", [])
-            set_error_y["array"] = [error_values[index] for index in indices]
-        figure.add_trace(
-            go.Scatter(
-                x=[x_values[index] for index in indices],
-                y=[y_values[index] for index in indices],
-                mode="markers",
-                customdata=[customdata[index] for index in indices],
-                marker={
-                    "color": colour_map[set_name],
-                    "line": {"color": "#111827", "width": 1.15},
-                    "opacity": 0.94,
-                    "size": 10,
-                },
-                error_y=set_error_y,
-                name=set_name,
-                hovertemplate=hover_template,
-            )
-        )
-    figure.update_layout(
-        title={
-            "text": f"{view} · {source.replace('PREDICT/', '')}",
-            "x": 0.02,
-            "font": {"color": "#111827", "size": 16},
-        },
-        height=540,
-        dragmode="zoom",
-        hovermode="closest",
-        margin={"l": 70, "r": 25, "t": 65, "b": 65},
-        paper_bgcolor="#ffffff",
-        plot_bgcolor="#ffffff",
-        font={"color": "#111827"},
-        hoverlabel={
-            "bgcolor": "#ffffff",
-            "bordercolor": "#111827",
-            "font": {"color": "#111827", "size": 13},
-            "align": "left",
-        },
-        legend={
-            "orientation": "h",
-            "y": 1.08,
-            "x": 1,
-            "xanchor": "right",
-            "font": {"color": "#111827"},
-        },
-        shapes=guide_shapes,
-        annotations=guide_annotations,
-        uirevision=f"{source}:{view}",
-        xaxis={
-            **_report_axis(x_title),
-            **({"range": x_range} if x_range is not None else {}),
-            **tick_settings,
-        },
-        yaxis={
-            **_report_axis(y_title),
-            **({"range": y_range} if y_range is not None else {}),
-            **tick_settings,
-        },
-    )
-    return figure
-
-
-def _empty_datapoint_details() -> str:
-    return """
-    <div class="structure-frame">
-      <img data-robert="structure" alt="" hidden>
-      <div class="structure-placeholder" data-robert="placeholder">
-        Choose a datapoint to view its structure and values.
-      </div>
-    </div>
-    <div class="molecule-card">
-      <div class="mol-id" data-robert="identifier">No datapoint selected</div>
-      <div class="mol-meta" data-robert="summary">
-        Search by name/ID or choose a datapoint above.
-      </div>
-      <div class="mol-meta" data-robert="metrics">
-        You can also click or tap a plot to select a point or matrix cell.
-      </div>
-      <div class="mol-meta" data-robert="diagnostics"></div>
-    </div>
-    """
-
-
-def _empty_datapoint_panel() -> str:
-    return _prediction_inspector(None, None)
-
-
-def _prediction_inspector(source: str | None, store: dict | None) -> str:
-    """Native keyboard controls and display metadata owned by this plot snapshot.
-
-    Selection/filtering runs locally. Only the displayed structure requests an
-    image; selecting points never queues a scientific evaluation or callback.
-    Escaping the JSON attribute and using textContent in the controller keeps
-    identifiers and class labels as text, even when they contain markup.
-    """
-    store = store or {}
-    tables = store.get("tables", {})
-    records = tables.get(source, []) if isinstance(tables, dict) else []
-    records = records if isinstance(records, list) else []
-    classification = store.get("problem_type") == "Classification"
-    source_key = f"{store.get('run_id', '')}::{source}" if source and records else ""
-    payload = {
-        "sourceKey": source_key, "classification": classification,
-        "points": [_inspector_point(record, index, source_key, classification) for index, record in enumerate(records)],
-    }
-    encoded = html.escape(json.dumps(payload, ensure_ascii=True, allow_nan=False), quote=True)
-    disabled = "" if records else " disabled"
-    hidden = "" if classification else " hidden"
-    return (
-        f'<div class="datapoint-inspector" data-inspector-payload="{encoded}">'
-        '<div class="inspector-controls">'
-        '<div class="inspector-field"><label for="inspector-search">Find a datapoint</label>'
-        f'<input id="inspector-search" type="search" autocomplete="off" placeholder="Name, ID, or class"{disabled}></div>'
-        f'<div class="inspector-field"{hidden}><label for="inspector-cell">Confusion-matrix cell</label>'
-        f'<select id="inspector-cell"{disabled}><option value="">All datapoints</option></select></div>'
-        '<div class="inspector-field"><label for="inspector-point">Datapoint</label>'
-        f'<select id="inspector-point" aria-describedby="inspector-count"{disabled}>'
-        '<option value="">Choose a datapoint…</option></select></div>'
-        '</div><p id="inspector-count" class="inspector-count" role="status" aria-live="polite" aria-atomic="true"></p>'
-        '<p class="inspector-mode" data-inspector-mode>No datapoint selected</p>'
-        f'<div data-inspector-details>{_empty_datapoint_details()}</div></div>'
-    )
-
-
-def _reset_interactive_plots(
-    source: str | None,
-    store: dict[str, object] | None,
-    result_state: EvaluationResultsState | None = None,
-) -> tuple[object, ...]:
-    revision = store.get("_revision") if isinstance(store, dict) else None
-    if result_state is not None and not result_state.is_current(revision):
-        return tuple(gr.skip() for _ in range(4))
-    panel = _prediction_inspector(source, store)
-    plots = (
-        _plot_prediction_source(source, store, INTERACTIVE_VIEWS[0]),
-        _plot_prediction_source(source, store, INTERACTIVE_VIEWS[1]),
-        _plot_prediction_source(source, store, INTERACTIVE_VIEWS[2]),
-        panel,
-    )
-    if result_state is not None and not result_state.is_current(revision):
-        return tuple(gr.skip() for _ in range(4))
-    return plots
-
-
 def _report_preview_html(report_paths: list[str] | None) -> str:
     if not report_paths:
         return "<p>The PDF preview will appear here when the evaluation finishes.</p>"
@@ -3709,13 +2628,10 @@ def _empty_evaluation_outputs(
     progress_state: str = "idle",
 ) -> tuple[object, ...]:
     """Clear all result surfaces together, including downloads and hidden state."""
-    message = "Evaluation stopped." if stopped else "Run CheckML to generate results for the current inputs."
     return (
         status, _diagnostic_dashboard(None, "stopped" if stopped else "empty"),
-        "\n".join(log_lines or []), None, None, [], _report_preview_html(None),
-        gr.Dropdown(choices=[], value=None),
-        *(_empty_interactive_figure(message) for _ in range(3)),
-        {}, _empty_datapoint_panel(), str(log_path) if log_path else None,
+        "\n".join(log_lines or []), None, None, _report_preview_html(None),
+        {}, str(log_path) if log_path else None,
         _workflow_progress_html(log_lines or [], "stopped" if stopped else progress_state),
         {"path": str(log_path), "revision": revision, "active": False} if log_path else None,
         "", "",
@@ -3733,7 +2649,7 @@ def reset_evaluation_results(
         EVALUATION_JOBS.finish(request.session_hash, job)
         _write_live_status(job.log_path, "stopped")
     if not result_state.is_current(revision):
-        return tuple(gr.skip() for _ in range(18))
+        return tuple(gr.skip() for _ in range(12))
     status = (
         "Inputs changed. The previous evaluation was stopped. Evaluate the updated configuration to generate new results."
         if job is not None else
@@ -3759,7 +2675,7 @@ def stop_evaluation(
     _write_live_status(job.log_path, "stopped")
     _, lines = _read_live_log_tail(job.log_path) if job.log_path else ("", [])
     if result_state is not None and not result_state.is_current(revision):
-        return tuple(gr.skip() for _ in range(18))
+        return tuple(gr.skip() for _ in range(12))
     return _empty_evaluation_outputs(
         "■ Evaluation stopped by the user. You can start another evaluation.",
         stopped=True, log_path=job.log_path, log_lines=lines, revision=revision,
@@ -3787,7 +2703,6 @@ def _evaluate_model(
     training_csv: str | None,
     target: str | None,
     names: str | None,
-    smiles_column: str | None,
     problem_type: str,
     confirm_problem_type: bool,
     confirm_descriptor_count: bool,
@@ -3799,6 +2714,8 @@ def _evaluate_model(
     model_file: str | None,
     checkml_version: str | None = None,
     request: gr.Request = None,
+    *,
+    confirm_user_split: bool = False,
 ) -> Generator[tuple[object, ...], None, None]:
     """Evaluate one existing model with ROBERT's dedicated CHECKML module."""
     process: subprocess.Popen[str] | None = None
@@ -3847,8 +2764,6 @@ def _evaluate_model(
             raise ValueError("Select both the target and name/ID columns.")
         if target == names:
             raise ValueError("Target and name/ID must be different columns.")
-        if smiles_column in {target, names}:
-            raise ValueError("The SMILES column must differ from target and name/ID.")
         if not confirm_descriptor_count or not confirm_datapoint_count:
             raise ValueError(
                 "Confirm both the final descriptor count and the complete dataset "
@@ -3873,8 +2788,6 @@ def _evaluate_model(
         training_data = _read_csv(training_csv)
         job.check_cancelled()
         required_columns = [target, names]
-        if smiles_column:
-            required_columns.append(smiles_column)
         missing = [column for column in required_columns if column not in training_data.columns]
         if missing:
             raise ValueError("Columns not found in the CSV: " + ", ".join(missing))
@@ -3883,21 +2796,21 @@ def _evaluate_model(
             training_data,
             target,
             names,
-            smiles_column,
             problem_type,
         )
 
         if input_issues:
             details = "\n".join(f"• {issue}" for issue in input_issues)
             raise ValueError(f"Input validation failed:\n{details}")
+        if _set_column(training_data) is not None and not confirm_user_split:
+            raise ValueError("Confirm that the Set column supplies user-defined data splits and no CheckML scores will be provided.")
 
         warning_message = _problem_type_warning(training_data[target], problem_type)
         if warning_message and not confirm_problem_type:
             yield (
                 f"⚠️ {warning_message}",
-                gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(),
-                gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(),
-                gr.skip(), _workflow_progress_html(log_lines, "input_error"), gr.skip(),
+                gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(),
+                gr.skip(), gr.skip(), _workflow_progress_html(log_lines, "input_error"), gr.skip(),
                 "",
                 gr.skip(),
             )
@@ -3921,12 +2834,7 @@ def _evaluate_model(
         job.log_path = log_path
         training_path = run_directory / _uploaded_csv_name(training_csv)
 
-        # SMILES is retained in memory for the molecule-on-hover panel, but it
-        # is display metadata rather than a model descriptor. CHECKML receives
-        # the same numeric descriptor matrix the user's estimator expects.
         evaluate_training = training_data.copy()
-        if smiles_column:
-            evaluate_training = evaluate_training.drop(columns=[smiles_column])
         # ROBERT reads the user-defined test set from a column named exactly "Set"
         # (the input checks above already accept any capitalization)
         evaluate_training = evaluate_training.rename(
@@ -3943,9 +2851,8 @@ def _evaluate_model(
         if not backend.ready:
             yield (
                 f"⏳ Preparing {backend.label} (first use of this version, it can take a minute)…",
-                gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(),
-                gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(),
-                gr.skip(), _workflow_progress_html(log_lines, "preparing"), gr.skip(),
+                gr.skip(), gr.skip(), gr.skip(), gr.skip(), gr.skip(),
+                gr.skip(), gr.skip(), _workflow_progress_html(log_lines, "preparing"), gr.skip(),
                 "",
                 "",
             )
@@ -4082,14 +2989,8 @@ def _evaluate_model(
             public_log(),
             None,
             None,
-            [],
             _report_preview_html(None),
-            gr.Dropdown(choices=[], value=None),
-            _empty_interactive_figure("CheckML is running…"),
-            _empty_interactive_figure("CheckML is running…"),
-            _empty_interactive_figure("CheckML is running…"),
             {},
-            _empty_datapoint_panel(),
             str(log_path),
             _workflow_progress_html(log_lines, "running"),
             {"path": str(log_path), "active": True},
@@ -4141,14 +3042,8 @@ def _evaluate_model(
                 visible_log,
                 None,
                 None,
-                [],
                 _report_preview_html(None),
-                gr.Dropdown(choices=[], value=None),
-                _empty_interactive_figure("The calculation timed out."),
-                _empty_interactive_figure("The calculation timed out."),
-                _empty_interactive_figure("The calculation timed out."),
                 {},
-                _empty_datapoint_panel(),
                 save_log(),
                 _workflow_progress_html(log_lines, "error"),
                 {"path": str(log_path), "active": False},
@@ -4166,14 +3061,8 @@ def _evaluate_model(
                 visible_log,
                 None,
                 None,
-                [],
                 _report_preview_html(None),
-                gr.Dropdown(choices=[], value=None),
-                _empty_interactive_figure("The evaluation did not finish successfully."),
-                _empty_interactive_figure("The evaluation did not finish successfully."),
-                _empty_interactive_figure("The evaluation did not finish successfully."),
                 {},
-                _empty_datapoint_panel(),
                 save_log(),
                 _workflow_progress_html(log_lines, "error"),
                 {"path": str(log_path), "active": False},
@@ -4201,31 +3090,11 @@ def _evaluate_model(
                 public_report.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source_report, public_report)
                 report_paths.append(str(public_report))
-        figures = _collect_figures(run_directory)
         job.check_cancelled()
-        plot_store = _prediction_store(
-            run_directory,
-            target,
-            names,
-            smiles_column,
-            problem_type,
-            training_data,
-            # CheckML uses the held-out split created internally by ROBERT;
-            # the former external-test upload is no longer part of the UI.
-            None,
-        )
-        plot_store["_report_paths"] = report_paths
+        result_store = {"_report_paths": report_paths}
         captured_warnings = _captured_warning_summary(run_directory)
         job.check_cancelled()
         captured_report_data = _captured_report_data(run_directory)
-        # Capture tables are an internal bridge between ROBERT and Plotly, not
-        # new ROBERT result files. Keep the downloaded ZIP identical in spirit
-        # to a normal ROBERT run.
-        for capture_path in run_directory.rglob("Interactive_*.csv"):
-            try:
-                capture_path.unlink()
-            except OSError:
-                pass
         for capture_name in ("CheckML_warning_summary.json", "CheckML_report_data.json"):
             try:
                 (run_directory / capture_name).unlink()
@@ -4243,24 +3112,6 @@ def _evaluate_model(
             str(archive_base), "zip", root_dir=run_directory
         )
         job.check_cancelled()
-        plot_tables = plot_store.get("tables", {})
-        plot_choices = list(plot_tables) if isinstance(plot_tables, dict) else []
-        selected_plot = plot_choices[0] if plot_choices else None
-        if selected_plot:
-            interactive_figures = [
-                _plot_prediction_source(selected_plot, plot_store, view)
-                for view in INTERACTIVE_VIEWS
-            ]
-        else:
-            interactive_figures = [
-                _empty_interactive_figure(
-                    "No compatible PREDICT CSV was generated for an interactive plot."
-                )
-                for _ in INTERACTIVE_VIEWS
-            ]
-        initial_panel = _prediction_inspector(selected_plot, plot_store)
-        job.check_cancelled()
-
         if report_paths:
             report_word = "PDF report" if len(report_paths) == 1 else "PDF reports"
             status = (
@@ -4299,12 +3150,8 @@ def _evaluate_model(
             visible_log,
             report_paths or None,
             archive_path,
-            figures,
             "<p>Open the PDF report tab to load its preview.</p>" if report_paths else "<p>No PDF report was generated.</p>",
-            gr.Dropdown(choices=plot_choices, value=selected_plot),
-            *interactive_figures,
-            plot_store,
-            initial_panel,
+            result_store,
             log_download_path,
             _workflow_progress_html(log_lines, live_process_state),
             {"path": str(log_path), "active": False},
@@ -4326,12 +3173,8 @@ def _evaluate_model(
             "■ Evaluation stopped by the user. You can start another evaluation.",
             _diagnostic_dashboard(None, "stopped"),
             public_log(),
-            None, None, [], _report_preview_html(None),
-            gr.Dropdown(choices=[], value=None),
-            _empty_interactive_figure("Evaluation stopped."),
-            _empty_interactive_figure("Evaluation stopped."),
-            _empty_interactive_figure("Evaluation stopped."),
-            {}, _empty_datapoint_panel(), saved_log_path,
+            None, None, _report_preview_html(None),
+            {}, saved_log_path,
             _workflow_progress_html(log_lines, "stopped"),
             {"path": saved_log_path, "active": False}, "", "",
         )
@@ -4355,14 +3198,8 @@ def _evaluate_model(
             public_log(),
             None,
             None,
-            [],
             _report_preview_html(None),
-            gr.Dropdown(choices=[], value=None),
-            _empty_interactive_figure("The calculation could not be started."),
-            _empty_interactive_figure("The calculation could not be started."),
-            _empty_interactive_figure("The calculation could not be started."),
             {},
-            _empty_datapoint_panel(),
             saved_log_path,
             _workflow_progress_html(
                 log_lines,
@@ -4407,7 +3244,6 @@ def run_evaluate(
     training_csv: str | None,
     target: str | None,
     names: str | None,
-    smiles_column: str | None,
     problem_type: str,
     confirm_problem_type: bool,
     confirm_descriptor_count: bool,
@@ -4420,15 +3256,17 @@ def run_evaluate(
     checkml_version: str | None = None,
     request: gr.Request = None,
     result_state: EvaluationResultsState | None = None,
+    confirm_user_split: bool = False,
 ) -> Generator[tuple[object, ...], None, None]:
     """Publish results only for this session's current evaluation inputs."""
     view = result_state if result_state is not None else EvaluationResultsState()
     revision = view.begin()
     evaluation = _evaluate_model(
-        training_csv, target, names, smiles_column, problem_type,
+        training_csv, target, names, problem_type,
         confirm_problem_type, confirm_descriptor_count, confirm_datapoint_count,
         model_source, sklearn_model, model_parameter_table, model_params_csv,
         model_file, checkml_version, request=request,
+        confirm_user_split=confirm_user_split,
     )
     try:
         # Clear an earlier successful evaluation before validation, version
@@ -4440,11 +3278,11 @@ def run_evaluate(
             if not view.is_current(revision):
                 break
             update = list(update)
-            if isinstance(update[11], dict) and "tables" in update[11]:
-                update[11] = {**update[11], "_revision": revision}
-            live_state = update[15]
+            if isinstance(update[6], dict) and "_report_paths" in update[6]:
+                update[6] = {**update[6], "_revision": revision}
+            live_state = update[9]
             if isinstance(live_state, dict) and live_state.get("path"):
-                update[15] = {**live_state, "revision": revision}
+                update[9] = {**live_state, "revision": revision}
             yield tuple(update)
     finally:
         evaluation.close()
@@ -4529,13 +3367,12 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         api_visibility="private",
     )
 
-    plot_store = gr.State({})
+    result_store = gr.State({})
     evaluation_state = gr.State(EvaluationResultsState())
     live_log_state = gr.State(None)
     validation_request = gr.Textbox(value="", visible=False, elem_id="input-validation-request")
     validation_snapshot = gr.JSON(visible=False)
     validation_result = gr.JSON(visible=False)
-    distribution_selection = gr.JSON(visible=False)
     pdf_preview_request = gr.Textbox(value="", visible=False, elem_id="pdf-preview-request")
     pdf_preview_result = gr.JSON(visible=False)
     live_log_timer = gr.Timer(value=LIVE_LOG_POLL_SECONDS, active=False)
@@ -4573,6 +3410,8 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             'partition information. A <code>Set</code> column with <code>Test</code> rows '
                             'evaluates your own test set instead, but the report then has no score '
                             f'({_docs_link("model-evaluation-with-user-defined-data-partitions", "details")}).</li>'
+                            '<li>If a <code>Set</code> column is present, mark at least two rows '
+                            'as <code>Test</code> (any capitalization) and confirm that no CheckML scores will be provided.</li>'
                             '</ul>'
                             + _privacy_notice_html()
                         )
@@ -4582,13 +3421,9 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                         type="filepath",
                         elem_id="dataset-upload",
                     )
+                    file_status = gr.HTML(_initial_upload_message(), elem_id="dataset-status")
                     with gr.Column(elem_classes="dataset-checks-card"):
                         gr.Markdown("### Dataset checks", elem_classes="section-title")
-                        file_status = gr.HTML(_initial_upload_message())
-                        problem_type_warning = gr.HTML(
-                            value="", container=False, elem_id="problem-type-warning"
-                        )
-                        confirm_problem_type = _problem_confirmation_checkbox()
                         descriptor_scope_warning = gr.HTML(value="", container=False, elem_id="descriptor-scope-warning")
                         confirm_descriptor_count = gr.Checkbox(
                             value=False,
@@ -4605,8 +3440,10 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             elem_id="datapoint-scope-confirmation",
                             elem_classes="dataset-check-confirmation",
                         )
+                        user_split_warning = gr.HTML("", container=False, elem_id="user-split-warning")
+                        _, confirm_user_split = _user_split_controls()
                     with gr.Accordion(
-                        "Dataset preview and target distribution",
+                        "Dataset preview",
                         open=False,
                         visible=False,
                         elem_id="dataset-preview",
@@ -4618,13 +3455,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             wrap=False,
                             max_height=330,
                         )
-                        distribution_plot = gr.Plot(
-                            value=_empty_distribution_figure(),
-                            label="Target distribution",
-                            show_label=False,
-                            elem_id="target-distribution",
-                            elem_classes="distribution-plot",
-                        )
+
 
                 with gr.Column(elem_id="evaluation-setup", elem_classes=["workspace-card", "evaluation-step-card", "step-locked"]):
                     gr.Markdown("### 2 · Evaluation setup", elem_classes="section-title")
@@ -4653,29 +3484,25 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             "</div>"
                         )
                     target_column = gr.Dropdown(
-                        label="Target column", choices=[], interactive=False,
+                        label="Target column (y values)", choices=[], interactive=False,
                         elem_id="target-column",
                     )
                     names_column = gr.Dropdown(
                         label="Name / ID column", choices=[], interactive=False,
                         elem_id="names-column",
                     )
-                    smiles_column = gr.Dropdown(
-                        label="SMILES column (optional)",
-                        choices=[],
-                        interactive=False,
-                        elem_id="smiles-column",
-                        info=(
-                            "Detected automatically when named SMILES. It is excluded from "
-                            "the descriptors and used only for interactive structures."
-                        ),
-                    )
                     problem_type = gr.Radio(
                         label="Problem type",
                         choices=["Regression", "Classification"],
-                        value="Regression",
+                        value=None,
                         elem_id="problem-type",
                     )
+                    with gr.Column(elem_classes="setup-checks-card", elem_id="setup-checks"):
+                        setup_status = gr.HTML(_setup_selection_status(), elem_id="setup-status")
+                        problem_type_warning = gr.HTML(
+                            value="", container=False, elem_id="problem-type-warning"
+                        )
+                        confirm_problem_type = _problem_confirmation_checkbox()
 
                 with gr.Column(elem_id="model-configuration", elem_classes=["workspace-card", "model-config-card", "step-locked"]):
                     gr.Markdown("### 3 · Model configuration", elem_classes="section-title")
@@ -4721,6 +3548,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                         elem_id="model-parameters-table",
                     )
                     model_settings_status = gr.Markdown("", elem_id="model-settings-status")
+                    model_validation_status = gr.HTML("", elem_id="model-validation-status", container=False)
                     model_catalog_selection = gr.JSON(visible=False)
                     model_catalog_request = gr.Textbox(visible=False, elem_id="model-catalog-request")
                     model_catalog_result = gr.JSON(visible=False)
@@ -4756,7 +3584,10 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             "to override a setting. Leave it blank to use the value shown "
                             "under `Default if blank`. Parameter names and defaults are read-only. For a "
                             f"hyperparameters CSV (up to {PARAMETER_UPLOAD_MB} MB), use columns `param,value` and include "
-                            "a row such as `model,RandomForestRegressor`. Saved pickle/joblib "
+                            "a row such as `model,RandomForestRegressor`. "
+                            '<a href="https://robert.readthedocs.io/en/latest/CheckML/checkml_web.html" '
+                            'target="_blank" rel="noopener noreferrer">Learn how to create a '
+                            'hyperparameters CSV</a>. Saved pickle/joblib '
                             "uploads are disabled by default on public Spaces because loading "
                             "them can execute code."
                         )
@@ -4795,7 +3626,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         with gr.Tab("Results", elem_id="results-tab"):
             gr.HTML(
                 '<header class="page-heading"><h1>Results</h1>'
-                '<p>Review the CheckML diagnosis, explore predictions, or download the report.</p>'
+                '<p>Review the CheckML diagnosis or download the report.</p>'
                 '</header>',
                 container=False,
             )
@@ -4805,56 +3636,6 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                     diagnostic_panel = gr.HTML(_diagnostic_dashboard(None))
                 with gr.Tab("PDF report") as pdf_report_tab:
                     report_preview = gr.HTML(_report_preview_html(None), elem_id="pdf-report-preview")
-                with gr.Tab("Interactive plots"):
-                    gr.Markdown(
-                        "Search for a datapoint in the inspector, or click a plot to select it. "
-                        "For classification, click a confusion-matrix cell or choose an "
-                        "observed/predicted-class pair, then select a datapoint. "
-                        "Hover shows a temporary point preview for regression or a cell summary for classification."
-                    )
-                    plot_source = gr.Dropdown(
-                        label="Prediction table / model",
-                        choices=[],
-                        value=None,
-                        interactive=True,
-                        elem_id="prediction-source",
-                    )
-                    with gr.Row(equal_height=False):
-                        with gr.Column(scale=7):
-                            with gr.Tabs():
-                                with gr.Tab("Prediction performance"):
-                                    observed_plot = gr.Plot(
-                                        value=_empty_interactive_figure(),
-                                        label="Prediction performance",
-                                        elem_classes="interactive-plot",
-                                    )
-                                with gr.Tab("Outlier analysis"):
-                                    outlier_plot = gr.Plot(
-                                        value=_empty_interactive_figure(),
-                                        label="Standardized residuals",
-                                        elem_classes="interactive-plot",
-                                    )
-                                with gr.Tab("Williams plot"):
-                                    williams_plot = gr.Plot(
-                                        value=_empty_interactive_figure(),
-                                        label="Applicability domain",
-                                        elem_classes="interactive-plot",
-                                    )
-                        with gr.Column(scale=3, elem_classes="plot-inspector"):
-                            gr.Markdown("#### Datapoint inspector")
-                            detail_panel = gr.HTML(
-                                _empty_datapoint_panel(),
-                                elem_id="hover-detail-panel",
-                            )
-                with gr.Tab("Figures"):
-                    with gr.Column(elem_classes="workspace-card", elem_id="generated-figures-panel"):
-                        gr.Markdown("### Generated figures", elem_id="generated-figures-heading", elem_classes="section-title")
-                        figures_gallery = gr.Gallery(
-                            label="Generated figures", show_label=False,
-                            elem_id="results-figures",
-                            columns=3,
-                            object_fit="contain",
-                        )
                 with gr.Tab("Downloads", elem_id="downloads-tab"):
                     with gr.Row():
                         report_file = gr.File(
@@ -4904,9 +3685,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         preview,
         target_column,
         names_column,
-        smiles_column,
         file_status,
-        distribution_plot,
         run_button,
         training_file,
         problem_type_warning,
@@ -4915,6 +3694,10 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         confirm_descriptor_count,
         datapoint_scope_warning,
         confirm_datapoint_count,
+        setup_status,
+        problem_type,
+        user_split_warning,
+        confirm_user_split,
     ]
     upload_event = training_file.upload(
         fn=inspect_training_csv,
@@ -4943,27 +3726,13 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             fn=None, inputs=None, js=SCRIPTS["collapse-dataset-preview"], queue=False,
         )
 
-    # Capture changing dropdown values in the browser so a request submitted
-    # before Clear can be validated without Gradio's newer (empty) choices.
-    # One listener serializes chart updates and retains only the latest pending
-    # selection, including programmatic target choices after an upload.
-    gr.on(
-        triggers=[target_column.change, problem_type.change, training_file.clear],
-        fn=None, inputs=[target_column, problem_type], outputs=[distribution_selection],
-        js=SCRIPTS["capture-distribution"], queue=False,
-    )
-    distribution_selection.change(
-        fn=update_distribution_selection,
-        inputs=[training_file, distribution_selection], outputs=distribution_plot,
-        queue=False, trigger_mode="always_last",
-    )
-    # Upload supplies these scope warnings together; only user edits reset them.
+    # Dataset-scope confirmations belong to the upload; role/type edits only
+    # reset the confirmation of the selected problem type.
 
     validation_inputs = [
         training_file,
         target_column,
         names_column,
-        smiles_column,
         problem_type,
         model_source,
         confirm_problem_type,
@@ -4974,12 +3743,12 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         model_parameter_table,
         checkml_version,
         model_catalog_key,
+        confirm_user_split,
     ]
     gr.on(
-        triggers=[target_column.input, names_column.input, smiles_column.input, problem_type.input],
-        fn=None, inputs=[target_column, names_column, smiles_column, problem_type],
-        outputs=[scope_snapshot, scope_request, problem_type_warning, confirm_problem_type,
-                 descriptor_scope_warning, confirm_descriptor_count, datapoint_scope_warning, confirm_datapoint_count],
+        triggers=[target_column.input, names_column.input, problem_type.input],
+        fn=None, inputs=[target_column, names_column, problem_type],
+        outputs=[scope_snapshot, scope_request, problem_type_warning, confirm_problem_type],
         js=SCRIPTS["start-dataset-scope"],
         queue=False, trigger_mode="multiple",
     )
@@ -4993,8 +3762,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
     )
     scope_event.then(
         fn=None, inputs=[scope_result, scope_request],
-        outputs=[problem_type_warning, confirm_problem_type, descriptor_scope_warning,
-                 confirm_descriptor_count, datapoint_scope_warning, confirm_datapoint_count],
+        outputs=[problem_type_warning, confirm_problem_type],
         js=SCRIPTS["publish-dataset-scope"], queue=False, trigger_mode="multiple",
     )
 
@@ -5029,7 +3797,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
     gr.on(
         triggers=[control.change for control in validation_inputs],
         fn=None, inputs=validation_inputs,
-        outputs=[validation_snapshot, validation_request, file_status, run_button],
+        outputs=[validation_snapshot, validation_request, setup_status, run_button],
         js=SCRIPTS["start-input-validation"], queue=False, trigger_mode="multiple",
     )
     validation_event = validation_request.change(
@@ -5040,14 +3808,13 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
     )
     validation_event.then(
         fn=None, inputs=[validation_result, validation_request],
-        outputs=[file_status, run_button], js=SCRIPTS["publish-input-validation"],
+        outputs=[setup_status, run_button, model_validation_status], js=SCRIPTS["publish-input-validation"],
         queue=False, trigger_mode="multiple",
     )
 
     evaluation_outputs = [
         run_status, diagnostic_panel, console, report_file, results_archive,
-        figures_gallery, report_preview, plot_source, observed_plot,
-        outlier_plot, williams_plot, plot_store, detail_panel, log_download,
+        report_preview, result_store, log_download,
         workflow_progress, live_log_state, results_destination, results_notice,
     ]
     run_event = run_button.click(
@@ -5056,7 +3823,6 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             training_file,
             target_column,
             names_column,
-            smiles_column,
             problem_type,
             confirm_problem_type,
             confirm_descriptor_count,
@@ -5068,6 +3834,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             model_file,
             checkml_version,
             evaluation_state,
+            confirm_user_split,
         ],
         outputs=evaluation_outputs,
         concurrency_limit=MAX_CONCURRENT_JOBS,
@@ -5077,6 +3844,10 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
     run_event.success(
         fn=None, inputs=[results_destination], js=SCRIPTS["open-results"], queue=False,
     )
+    # Cancel the browser's running stream before publishing the stopped state;
+    # cancellation can otherwise restore its last running message afterward.
+    # Bind cancellation directly: Gradio drops trigger_after for cancels in .then().
+    stop_button.click(fn=None, cancels=[run_event], queue=False)
     stop_button.click(
         fn=stop_evaluation,
         inputs=evaluation_state,
@@ -5084,13 +3855,10 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         queue=False,
         show_progress="hidden",
     )
-    # Gradio does not propagate trigger_after when it builds a cancellation
-    # handler for .then(). Bind cancellation directly so queued events stop too.
-    stop_button.click(fn=None, cancels=[run_event], queue=False)
 
     changed_inputs = [
         training_file.upload, training_file.clear,
-        target_column.input, names_column.input, smiles_column.input,
+        target_column.input, names_column.input,
         problem_type.input, model_source.input, sklearn_model.input,
         model_parameter_table.input, model_params_file.upload,
         model_params_file.clear, model_file.upload, model_file.clear,
@@ -5139,14 +3907,6 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             js=SCRIPTS["publish-live-log"], queue=False,
         )
 
-    # Evaluation/reset updates already provide all three plots. Only a user
-    # selection should request another render of a prediction table.
-    plot_source.input(
-        fn=_reset_interactive_plots,
-        inputs=[plot_source, plot_store, evaluation_state],
-        outputs=[observed_plot, outlier_plot, williams_plot, detail_panel],
-        queue=False,
-    )
     # Invalidate a pending preview on the same user events that clear results.
     # This also covers a response already sent by Python but delayed in transit.
     gr.on(
@@ -5159,7 +3919,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         js=SCRIPTS["request-pdf-preview"],
     )
     pdf_event = pdf_preview_request.change(
-        fn=prepare_report_preview, inputs=[pdf_preview_request, plot_store, evaluation_state], outputs=pdf_preview_result,
+        fn=prepare_report_preview, inputs=[pdf_preview_request, result_store, evaluation_state], outputs=pdf_preview_result,
         queue=False, trigger_mode="always_last", api_visibility="private",
     )
     pdf_event.then(
@@ -5167,7 +3927,6 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         js=SCRIPTS["publish-pdf-preview"],
     )
 
-    demo.load(fn=None, js=SCRIPTS["prediction-inspector"])
     demo.load(fn=None, js=SCRIPTS["preview-images"])
     demo.load(fn=None, js=SCRIPTS["parameter-table"])
     demo.load(fn=None, js=SCRIPTS["confirmations"])

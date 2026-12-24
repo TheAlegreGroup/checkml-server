@@ -36,7 +36,7 @@ def _authorize(request: Request) -> None:
 
 
 class PreviewAssets:
-    """URLs identify immutable manifests, never client-supplied paths or SMILES."""
+    """URLs identify immutable manifests, never client-supplied paths."""
 
     def __init__(self, root: Path, ttl: int, report_root: Path | None = None):
         self.root = root.resolve()
@@ -65,21 +65,6 @@ class PreviewAssets:
     @staticmethod
     def _url(token: str, key: str) -> str:
         return f"/checkml-preview/{token}/{key}.png"
-
-    def molecules(self, values) -> dict[str, str]:
-        entries, keys = {}, {}
-        for value in values:
-            smiles = str(value or "").strip()
-            if not smiles or len(smiles) > 8192 or smiles in keys:
-                continue
-            spec = {"kind": "molecule", "smiles": smiles}
-            key = self._key(spec)
-            entries[key] = spec
-            keys[smiles] = key
-        if not entries:
-            return {}
-        token = self._save(entries)
-        return {smiles: self._url(token, key) for smiles, key in keys.items()}
 
     def pdf_pages(self, source: Path, maximum: int) -> tuple[list[dict], int]:
         source = source.resolve()
@@ -139,7 +124,7 @@ class PreviewAssets:
                 if catalog["created"] + self.ttl <= time.time():
                     raise PreviewUnavailable("The preview has expired.")
                 spec = catalog["entries"].get(key)
-                if not spec:
+                if not spec or spec.get("kind") != "pdf":
                     raise PreviewUnavailable("Unknown preview.")
                 image = directory / (key + ".png")
                 missing = directory / (key + ".missing")
@@ -167,16 +152,7 @@ class PreviewAssets:
                 raise PreviewUnavailable("The preview is unavailable or has expired.") from exc
 
     def _draw(self, spec: dict, destination: Path) -> None:
-        if spec["kind"] == "molecule":
-            from rdkit import Chem, rdBase
-            from rdkit.Chem import Draw
-
-            with rdBase.BlockLogs():
-                molecule = Chem.MolFromSmiles(spec["smiles"])
-            if molecule is None or molecule.GetNumAtoms() > 2048:
-                raise PreviewUnavailable("The molecular structure is unavailable.")
-            Draw.MolToImage(molecule, size=(520, 360)).save(destination, format="PNG")
-        elif spec["kind"] == "pdf":
+        if spec["kind"] == "pdf":
             with pymupdf.open(spec["source"]) as document:
                 page = document.load_page(spec["page"])
                 scale = self._scale(page.rect)

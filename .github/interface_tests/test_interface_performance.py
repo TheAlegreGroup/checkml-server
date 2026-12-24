@@ -56,18 +56,17 @@ class InterfacePerformanceTests(BrowserCase):
 
         try:
             started = time.perf_counter()
-            self.upload(source)
-            expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=90_000)
+            self.upload(source, configure=True)
+            expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=90_000)
             metrics["upload_seconds"] = time.perf_counter() - started
-            expect(self.page.locator(".input-status-panel.pass")).to_contain_text(f"{rows:,} entries")
-            expect(self.page.locator(".input-status-panel.pass")).to_contain_text(f"{descriptors:,} descriptors")
+            expect(self.page.locator("#dataset-status .input-status-panel.pass")).to_contain_text(f"{rows:,} entries")
+            expect(self.page.locator("#dataset-status .input-status-panel.pass")).to_contain_text(f"{descriptors:,} descriptors")
             toggle = self.page.locator("#dataset-preview > .label-wrap")
             toggle.press("Enter")
             expect(self.page.locator("#dataset-preview table")).to_contain_text("sample_00000")
             self.assertLessEqual(self.page.locator("#dataset-preview table tr").count(), 101)
             self.assertLessEqual(self.page.locator("#dataset-preview table td").count(), 6_000)
             expect(self.page.locator("#dataset-preview table")).not_to_contain_text("sample_00100")
-            expect(self.page.locator("#target-distribution")).to_contain_text(f"n = {rows:,}")
             toggle.press("Enter")
             if classification:
                 self.page.locator("#problem-type").get_by_role("radio", name="Classification", exact=True).check()
@@ -88,52 +87,11 @@ class InterfacePerformanceTests(BrowserCase):
             self.assertEqual(preview_requests, [], "Result preparation eagerly requested previews")
             server = json.loads((Path(os.environ["CHECKML_TEST_ARTIFACTS"]) / f"{case_name}.json").read_text())
             metrics["server"] = server
-            self.assertEqual(list(server["table_rows"].values()), [rows, rows])
-            self.assertTrue(all(name.startswith("__") for name in server["record_fields"]))
             self.assertEqual(server["preparation_png_count"], 0)
             self.assertLess(server["server_store_bytes"], 16 * 1024 * 1024)
-            self.assertLess(server["inspector_html_bytes"], 8 * 1024 * 1024)
-            self.assertLess(server["plot_json_bytes"], 16 * 1024 * 1024)
             self.assertLess(server["postprocessing_seconds"], 60)
-            phase("plots")
-            started = time.perf_counter()
-            self.page.get_by_role("tab", name="Interactive plots", exact=True).click()
-            self.page.mouse.move(0, 0)
-            plot = self.page.locator(".interactive-plot .js-plotly-plot").first
-            self.page.wait_for_function("""({rows, classification}) => {
-                const plot = document.querySelector('.interactive-plot .js-plotly-plot');
-                if (!plot?._fullLayout) return false;
-                return classification ? plot.data[0]?.z?.flat().reduce((a,b) => a+b, 0) === rows
-                    : plot.data.filter(t => t.customdata).reduce((n,t) => n+t.customdata.length, 0) === rows;
-            }""", arg={"rows": rows, "classification": classification}, timeout=60_000)
-            if not classification:
-                expect(plot.locator(".scatterlayer .point")).to_have_count(rows, timeout=60_000)
-                expect(self.page.get_by_label("Confusion-matrix cell", exact=True).locator("option")).to_have_count(1)
-            else:
-                self.assertLessEqual(self.page.get_by_label("Confusion-matrix cell", exact=True).locator("option").count(), 17)
-            metrics["plot_render_seconds"] = time.perf_counter() - started
-            expect(self.page.locator("#inspector-count")).to_contain_text(f"Showing 200 of {rows:,}")
-            self.assertLessEqual(self.page.get_by_label("Datapoint", exact=True).locator("option").count(), 201)
-            self.assertEqual(preview_requests, [])
-            phase("search")
-            started = time.perf_counter()
-            previous_callbacks = len(callback_requests)
-            name = f"sample_{rows - 1:05d}"
-            self.page.get_by_role("searchbox", name="Find a datapoint", exact=True).fill(name)
-            point = self.page.get_by_label("Datapoint", exact=True)
-            expect(point.locator("option")).to_have_count(2, timeout=5_000)
-            point.select_option(str(rows - 1))
-            expect(self.page.locator('[data-robert="identifier"]')).to_have_text(name, timeout=5_000)
-            metrics["last_point_search_seconds"] = time.perf_counter() - started
-            self.assertLess(metrics["last_point_search_seconds"], 5)
-            self.assertEqual(len(callback_requests), previous_callbacks, "Inspector interaction queued a backend callback")
-            image = self.page.locator('[data-robert="structure"]')
-            expect(image).to_be_visible(timeout=15_000)
-            self.assertEqual(len(set(preview_requests)), 1, "Selecting one row should request one structure")
-            self.page.wait_for_timeout(300)
-            metrics["max_frame_gaps_ms"] = self.page.evaluate("window.__testInterfacePerformance.gaps")
-            self.assertLess(metrics["max_frame_gaps_ms"].get("search", 0), 2_000)
-            self.assertLess(metrics["max_frame_gaps_ms"].get("upload", 0), 5_000)
+            for removed_tab in ("Interactive plots", "Figures"):
+                expect(self.page.get_by_role("tab", name=removed_tab, exact=True)).to_have_count(0)
             phase("pdf")
             self.page.get_by_role("tab", name="PDF report", exact=True).click()
             pages = self.page.locator(".pdf-preview-page")
@@ -144,7 +102,6 @@ class InterfacePerformanceTests(BrowserCase):
             self.page.get_by_role("tab", name="Diagnosis", exact=True).click()
             self.assertLess(metrics["upload_seconds"], 90)
             self.assertLess(metrics["results_seconds"], 90)
-            self.assertLess(metrics["plot_render_seconds"], 60)
         finally:
             metrics["max_frame_gaps_ms"] = self.page.evaluate("window.__testInterfacePerformance.gaps")
             (self.artifacts / "performance.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")

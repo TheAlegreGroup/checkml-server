@@ -91,7 +91,7 @@ class EvaluationCancellationTests(unittest.TestCase):
             terminate_process_tree(process)
 
     def run_job(self, result_state=None):
-        generator = app.run_evaluate(str(self.source), "Target_values", "Name", None, "Regression", False,
+        generator = app.run_evaluate(str(self.source), "Target_values", "Name", "Regression", False,
                                 True, True, app.MODEL_SOURCE_DEFAULT, None, None, None, None,
                                 "2.2.3", request=self.request, result_state=result_state)
         cleared = next(generator)
@@ -138,8 +138,8 @@ class EvaluationCancellationTests(unittest.TestCase):
             self.assertIn("stopped by the user", stopped[0])
             self.assertIn("stopped by the user", output[-1][0])
             self.assertNotIn("ERROR", output[-1][2])
-            self.assertIn("Evaluation stopped", output[-1][14])
-            self.assertEqual(len(output[-1]), 18)
+            self.assertIn("Evaluation stopped", output[-1][8])
+            self.assertEqual(len(output[-1]), 12)
             self.assertIsNone(app.EVALUATION_JOBS.get(self.request.session_hash))
             self.assert_no_workers(process, pids)
 
@@ -166,8 +166,8 @@ class EvaluationCancellationTests(unittest.TestCase):
         generator = self.run_job()
         preparation = next(generator)
         self.assertIn("Preparing", preparation[0])
-        self.assertIn('data-progress-state="preparing"', preparation[14])
-        self.assertIn('aria-valuenow="1"', preparation[14])
+        self.assertIn('data-progress-state="preparing"', preparation[8])
+        self.assertIn('aria-valuenow="1"', preparation[8])
         result = []
         consumer = threading.Thread(target=lambda: result.extend(generator), daemon=True)
         consumer.start()
@@ -186,7 +186,7 @@ class EvaluationCancellationTests(unittest.TestCase):
             generator = self.run_job()
             rejected = list(generator)[-1]
         self.assertIn("Confirm the problem type", rejected[0])
-        self.assertIn('data-progress-state="input_error"', rejected[14])
+        self.assertIn('data-progress-state="input_error"', rejected[8])
         self.assertEqual(self.processes, [])
 
     def test_closing_generator_cleans_up_its_worker_tree(self):
@@ -212,9 +212,9 @@ class EvaluationCancellationTests(unittest.TestCase):
         self.assertEqual(output, [])
         self.assertIsNone(cleared[3])
         self.assertIsNone(cleared[4])
-        self.assertEqual(cleared[11], {})
-        self.assertIsNone(cleared[15])
-        self.assertEqual(app.poll_live_log(running[15], view), (app.gr.skip(), app.gr.skip()))
+        self.assertEqual(cleared[6], {})
+        self.assertIsNone(cleared[9])
+        self.assertEqual(app.poll_live_log(running[9], view), (app.gr.skip(), app.gr.skip()))
         self.assertIsNone(app.EVALUATION_JOBS.get(self.request.session_hash))
         self.assert_no_workers(process, pids)
 
@@ -237,16 +237,16 @@ class EvaluationCancellationTests(unittest.TestCase):
             (app.MODEL_SOURCE_CSV, None, None, str(params), "Ridge"),
         ]:
             with self.subTest(source=source), patch.object(app.subprocess, "Popen", finish_worker), patch.object(app.PREVIEW_ASSETS, "pdf_pages") as preview:
-                result = list(app.run_evaluate(str(self.source), "Target_values", "Name", None, "Regression", False,
+                result = list(app.run_evaluate(str(self.source), "Target_values", "Name", "Regression", False,
                                              True, True, source, model, table, filename, None,
                                              "2.2.0", request=self.request))[-1]
                 self.assertIsNotNone(result[4], result[0])
                 self.assertIsNone(result[3])
                 self.assertIn("Evaluation incomplete", result[0])
-                self.assertIn("PDF report missing", result[17])
-                self.assertNotIn("<strong>Results ready</strong>", result[17])
-                self.assertIn('data-progress-state="error"', result[14])
-                self.assertIn('aria-valuenow="2"', result[14])
+                self.assertIn("PDF report missing", result[11])
+                self.assertNotIn("<strong>Results ready</strong>", result[11])
+                self.assertIn('data-progress-state="error"', result[8])
+                self.assertIn('aria-valuenow="2"', result[8])
                 preview.assert_not_called()
                 with zipfile.ZipFile(result[4]) as bundle:
                     metadata = json.loads(bundle.read("CheckML_evaluation.json"))
@@ -258,8 +258,8 @@ class EvaluationCancellationTests(unittest.TestCase):
                 self.assertEqual(metadata["entry_count"], 80)
                 self.assertEqual(metadata["descriptor_count"], 1)
                 self.assertTrue(metadata["started_at_utc"].endswith("Z"))
-                self.assertIn('aria-label="Evaluation details"', result[17])
-                self.assertIn(self.source.name, result[17])
-                self.assertIn(expected_model, result[17])
+                self.assertIn('aria-label="Evaluation details"', result[11])
+                self.assertIn(self.source.name, result[11])
+                self.assertIn(expected_model, result[11])
                 self.assertIsNone(app.EVALUATION_JOBS.get(self.request.session_hash))
         self.assertTrue(all(process.poll() == 0 for process in processes))

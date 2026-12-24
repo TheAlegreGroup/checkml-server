@@ -89,12 +89,13 @@ class HyperparameterTests(unittest.TestCase):
                 app._validate_model_params(pd.DataFrame([["model", name]], columns=["param", "value"]), "Regression")
 
     def test_validation_responses_keep_their_own_request_identity(self):
-        args = [str(self.data), "y", "Name", None, "Regression", app.MODEL_SOURCE_PICKER,
+        args = [str(self.data), "y", "Name", "Regression", app.MODEL_SOURCE_PICKER,
                 True, True, True, None, "Ridge"]
         failed = app.validate_training_request("older", *args, self.table(alpha="-1"))
         passed = app.validate_training_request("latest", *args, self.table(alpha=".5"))
         self.assertEqual((failed["request"], failed["valid"]), ("older", False))
-        self.assertIn("alpha", failed["status"])
+        self.assertIn("alpha", failed["model_status"])
+        self.assertIn("input-status-panel pass", failed["status"])
         self.assertEqual((passed["request"], passed["valid"]), ("latest", True))
         cleared = app.validate_training_request("cleared", None, *args[1:], self.table())
         self.assertIsNone(cleared["status"])
@@ -107,7 +108,7 @@ class HyperparameterTests(unittest.TestCase):
         token = LocalContext.in_event_listener.set(True)
         try:
             result = app.validate_training_request(
-                "event", str(self.data), "y", "Name", None, "Regression", app.MODEL_SOURCE_PICKER,
+                "event", str(self.data), "y", "Name", "Regression", app.MODEL_SOURCE_PICKER,
                 True, True, True, None, "Ridge", self.table(alpha=".5"),
             )
         finally:
@@ -115,7 +116,7 @@ class HyperparameterTests(unittest.TestCase):
         self.assertTrue(result["valid"])
 
     def test_client_snapshot_preserves_overrides_and_uses_server_file_inputs(self):
-        selection = ["y", "Name", None, "Regression", app.MODEL_SOURCE_PICKER,
+        selection = ["y", "Name", "Regression", app.MODEL_SOURCE_PICKER,
                      True, True, True, "Ridge", {"headers": ["Parameter", "Your value (optional)", "Default if blank"],
                                                "data": self.table(alpha=".5"), "metadata": None}]
         result = app.validate_training_snapshot("snapshot", str(self.data), None, selection)
@@ -128,14 +129,14 @@ class HyperparameterTests(unittest.TestCase):
             with self.subTest(problem=problem, source=source):
                 result = app.validate_training_snapshot(
                     "invalid", str(self.data), None,
-                    ["y", "Name", None, problem, source, True, True, True, "Ridge", self.table()],
+                    ["y", "Name", problem, source, True, True, True, "Ridge", self.table()],
                 )
                 self.assertFalse(result["valid"])
-                self.assertIn("Select", result["status"])
+                self.assertIn("Select", result["status"] + result["model_status"])
 
     def test_bypassing_the_button_cannot_start_a_worker_with_invalid_overrides(self):
         with patch.object(app.BACKENDS, "prepare") as backend, patch.object(app.subprocess, "Popen") as process:
-            output = list(app.run_evaluate(str(self.data), "y", "Name", None, "Regression", True,
+            output = list(app.run_evaluate(str(self.data), "y", "Name", "Regression", True,
                                           True, True, app.MODEL_SOURCE_PICKER, "Ridge",
                                           self.table(alpha="-1"), None, None, self.version))
             self.assertIn("Invalid hyperparameters", str(output))

@@ -11,7 +11,6 @@ from pathlib import Path
 ASSET_ROOT = Path(__file__).resolve().parent / "assets"
 STYLESHEET_PATH = ASSET_ROOT / "checkml.css"
 SCRIPT_PATHS = {
-    "prediction-inspector": ASSET_ROOT / "prediction-inspector.js",
     "preview-images": ASSET_ROOT / "preview-images.js",
     **{
         name: ASSET_ROOT / "scripts" / f"{name}.js"
@@ -29,7 +28,6 @@ SCRIPT_PATHS = {
             "publish-dataset-scope",
             "open-results",
             "publish-live-log",
-            "capture-distribution",
             "select-model-source",
             "invalidate-live-log",
             "reset-live-log",

@@ -70,14 +70,14 @@ class VersionedEstimatorTests(unittest.TestCase):
         params.write_text("param,value\nmodel,Ridge\nalpha,version_specific\n")
         for version, expected in (("2.2.0", False), ("2.2.3", True)):
             status, button = app.validate_training_selection(
-                str(self.data), "y", "Name", None, "Regression", app.MODEL_SOURCE_CSV,
+                str(self.data), "y", "Name", "Regression", app.MODEL_SOURCE_CSV,
                 True, True, True, str(params), checkml_version=version,
             )
             self.assertEqual(button.constructor_args["interactive"], expected, status)
         rows = app._constructor_parameter_rows("Ridge", "Regression", "2.2.0")
         rows[0][1] = "version_specific"
         with patch.object(app.subprocess, "Popen") as process, patch.object(app.BACKENDS, "prepare") as prepare:
-            output = list(app.run_evaluate(str(self.data), "y", "Name", None, "Regression", True,
+            output = list(app.run_evaluate(str(self.data), "y", "Name", "Regression", True,
                                           True, True, app.MODEL_SOURCE_PICKER, "Ridge", rows,
                                           None, None, "2.2.0"))
             self.assertIn("not supported by this runtime", str(output))
@@ -86,7 +86,7 @@ class VersionedEstimatorTests(unittest.TestCase):
 
     def test_loading_and_a_stale_schema_marker_never_pass_input_validation(self):
         rows = app._constructor_parameter_rows("Ridge", "Regression", "2.2.3")
-        selection = ["y", "Name", None, "Regression", app.MODEL_SOURCE_PICKER,
+        selection = ["y", "Name", "Regression", app.MODEL_SOURCE_PICKER,
                      True, True, True, "Ridge", {"data": rows}, "2.2.3", ""]
         for key in ("", '["2.2.0","Regression","Ridge"]'):
             selection[-1] = key
@@ -123,18 +123,18 @@ class VersionedEstimatorTests(unittest.TestCase):
 
     def test_scope_requests_do_not_preprocess_mutable_dropdown_choices(self):
         result = app.dataset_scope_result("scope", str(self.data), {
-            "request": "scope", "selection": ["y", "Name", None, "Regression"],
+            "request": "scope", "selection": ["y", "Name", "Regression"],
         })
         self.assertEqual(result["request"], "scope")
-        self.assertEqual(len(result["controls"]), 6)
-        self.assertIn("80 datapoints", result["controls"][4])
+        self.assertEqual(len(result["controls"]), 2)
+        self.assertEqual(result["controls"][0], "")
         for checkbox in result["controls"][1::2]:
             self.assertFalse(checkbox["value"])
         # A request invalidated by Clear does no CSV work and cannot republish
         # confirmation panels belonging to the previous upload.
         with patch.object(app, "_read_csv", side_effect=AssertionError("obsolete CSV read")):
             self.assertEqual(app.dataset_scope_result("cleared", str(self.data), {
-                "request": "scope", "selection": ["y", "Name", None, "Regression"],
+                "request": "scope", "selection": ["y", "Name", "Regression"],
             }), {"request": None})
 
 
@@ -145,7 +145,7 @@ class ProbeTests(unittest.TestCase):
         async def disconnect():
             with patch.object(app.ESTIMATOR_RUNTIMES, "prepare", return_value=future):
                 task = asyncio.create_task(app.load_model_settings_event({
-                    "request": "cancelled", "version": "2.2.3", "source": app.MODEL_SOURCE_PICKER,
+                    "request": "cancelled", "version": "2.2.3", "source": app.MODEL_SOURCE_PICKER, "problem": "Regression",
                 }))
                 await asyncio.sleep(0)
                 task.cancel()

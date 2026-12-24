@@ -33,30 +33,41 @@
     setLocked(document.getElementById("evaluation-setup"), setupLocked, "2 · Evaluation setup",
       "Upload a valid CSV in step 1 · Dataset to unlock evaluation setup.");
     const hasScope = Boolean(document.querySelector(".descriptor-scope-needed") && document.querySelector(".datapoint-scope-needed"));
+    const missingColumns = [];
+    if (!target?.value.trim()) missingColumns.push("Target column");
+    if (!document.querySelector("#names-column input")?.value.trim()) missingColumns.push("Name / ID column");
+    if (!document.querySelector('#problem-type input:checked')) missingColumns.push("Problem type");
+    const typeConfirmationNeeded = document.querySelector("#problem-type-warning .problem-type-needed") && !checked("problem-type-confirmation");
+    const setupPassed = Boolean(document.querySelector("#setup-status .input-status-panel.pass"));
     const missing = [];
     if (!checked("descriptor-scope-confirmation")) missing.push("the final model descriptors");
     if (!checked("datapoint-scope-confirmation")) missing.push("the complete dataset");
-    if (document.querySelector("#problem-type-warning .problem-type-needed") && !checked("problem-type-confirmation")) {
-      missing.push("the selected problem type");
+    if (document.querySelector("#user-split-warning .user-split-needed") && !checked("user-split-confirmation")) {
+      missing.push("user-defined data splits and no CheckML scores");
     }
     let message = "";
     if (setupLocked) {
       message = "Upload a valid CSV in step 1 · Dataset, then tick the required confirmation boxes under Dataset checks.";
-    } else if (!hasScope) {
-      message = "Complete the input checks in step 1 · Dataset. Fix any reported issues, reviewing the column selections and problem type in step 2 if needed, then tick the required confirmation boxes.";
+    } else if (missingColumns.length) {
+      const choices = missingColumns.length > 1 ? `${missingColumns.slice(0, -1).join(", ")} and ${missingColumns.at(-1)}` : missingColumns[0];
+      message = `Select ${choices} in step 2 · Evaluation setup, then tick the required confirmation boxes under Dataset checks.`;
+    } else if (typeConfirmationNeeded) {
+      message = "In step 2 · Evaluation setup, tick the confirmation box for the selected problem type, or choose another problem type.";
+    } else if (!setupPassed) {
+      message = "Complete the input checks in step 2 · Evaluation setup. Fix any reported issues with the column selections and problem type before configuring the model.";
     } else if (missing.length) {
       const items = missing.length === 1 ? missing[0] : `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}`;
       message = `In step 1 · Dataset checks, tick the confirmation ${missing.length === 1 ? "box" : "boxes"} for ${items} to unlock model configuration.`;
     }
-    setLocked(document.getElementById("model-configuration"), setupLocked || !hasScope || missing.length > 0,
+    setLocked(document.getElementById("model-configuration"), setupLocked || missingColumns.length > 0 || !hasScope || !setupPassed || typeConfirmationNeeded || missing.length > 0,
       "3 · Model configuration", message);
   };
   root.addEventListener("change", (event) => {
-    if (event.target.closest("#problem-type-confirmation, #descriptor-scope-confirmation, #datapoint-scope-confirmation")) {
+    if (event.target.closest("#target-column, #names-column, #problem-type, #problem-type-confirmation, #descriptor-scope-confirmation, #datapoint-scope-confirmation, #user-split-confirmation")) {
       refresh();
     }
   });
-  const watched = "#target-column, #problem-type-warning, #problem-type-confirmation, #descriptor-scope-warning, #descriptor-scope-confirmation, #datapoint-scope-warning, #datapoint-scope-confirmation";
+  const watched = "#target-column, #names-column, #problem-type, #setup-status, #problem-type-warning, #problem-type-confirmation, #descriptor-scope-warning, #descriptor-scope-confirmation, #datapoint-scope-warning, #datapoint-scope-confirmation, #user-split-warning, #user-split-confirmation";
   let pending = false;
   new MutationObserver((records) => {
     const relevant = records.some((record) => record.target.closest?.(watched)
