@@ -41,25 +41,29 @@ class AccessibilityBrowserTests(BrowserCase):
             self.assertTrue(self.properties(node)["disabled"])
             self.assertTrue(self.properties(node)["focusable"])
             self.assertIn("Upload a valid CSV in step 1", node.get("description", {}).get("value", ""))
-        self.assertFalse(any(node.get("name", {}).get("value") in {"Target column", "Model source"} for node in nodes))
+        self.assertFalse(any(node.get("name", {}).get("value") in {"Target column (y values)", "Model source"} for node in nodes))
         self.accessible_node(nodes, "link", "Documentation")
         self.accessible_node(nodes, "contentinfo", "CheckML resources")
 
         source = self.artifacts / "result_help_accessibility.csv"
         dataset(source)
-        self.upload(source)
-        expect(self.page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
+        self.upload(source, configure=True)
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
+        for component_id in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
+            self.page.locator(f'#{component_id} input[type="checkbox"]').uncheck()
         expect(self.page.locator("#model-configuration-lock-message")).to_contain_text("final model descriptors")
         nodes = self.accessibility_snapshot("confirmations-needed")
-        for label in ("Target column", "Name / ID column", "SMILES column (optional)"):
-            self.accessible_node(nodes, "listbox", label)
-        self.accessible_node(nodes, "radio", "Regression")
-        self.accessible_node(nodes, "radio", "Classification")
-        node = self.accessible_node(nodes, "group", "3 · Model configuration")
-        self.assertIn("final model descriptors and the complete dataset", node["description"]["value"])
+        for label in ("2 · Evaluation setup", "3 · Model configuration"):
+            node = self.accessible_node(nodes, "group", label)
+            self.assertTrue(self.properties(node)["disabled"])
+            self.assertIn("the final model descriptors, the complete dataset and the Word report", node["description"]["value"])
         self.confirm_scope()
         expect(self.page.locator("#run-button")).to_be_enabled()
         nodes = self.accessibility_snapshot("ready")
+        for label in ("Target column (y values)", "Name / ID column"):
+            self.accessible_node(nodes, "listbox", label)
+        self.accessible_node(nodes, "radio", "Regression")
+        self.accessible_node(nodes, "radio", "Classification")
         self.accessible_node(nodes, "listbox", "Model source")
         self.assertFalse(self.properties(self.accessible_node(nodes, "button", "Evaluate model")).get("disabled", False))
         progress = self.accessible_node(nodes, "progressbar", "Evaluation progress")
@@ -71,7 +75,7 @@ class AccessibilityBrowserTests(BrowserCase):
         self.page.locator("#run-button").click()
         self.wait_for_results()
         nodes = self.accessibility_snapshot("results")
-        for tab in ("Diagnosis", "PDF report", "Interactive plots", "Figures", "Downloads"):
+        for tab in ("Diagnosis", "PDF report", "Downloads"):
             self.accessible_node(nodes, "tab", tab)
         # Native disclosure semantics expose state as well as a readable name.
         disclosures = [node for node in nodes if node.get("role", {}).get("value") == "DisclosureTriangle"]
@@ -146,8 +150,9 @@ class AccessibilityBrowserTests(BrowserCase):
                 source = self.artifacts / "result_help_native_zoom.csv"
                 dataset(source)
                 page.locator('#dataset-upload input[type="file"]').set_input_files(str(source))
-                expect(page.locator(".input-status-panel.pass")).to_be_visible(timeout=60_000)
-                for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+                self.select_dataset_columns(page=page)
+                expect(page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
+                for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
                     page.locator(f'#{component} input[type="checkbox"]').check()
                 expect(page.locator("#run-button")).to_be_enabled()
                 for component in ("dataset-requirements", "evaluation-protocol", "model-input-help"):

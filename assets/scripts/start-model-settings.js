@@ -1,8 +1,9 @@
 
 (version, problem, source, model, table, appliedKey) => {
     const skip = {__type__: "update"};
-    const picker = source === "Pick a scikit-learn model";
-    const csv = source === "From a hyperparameters CSV (param,value)";
+    const hasProblem = problem === "Regression" || problem === "Classification";
+    const picker = hasProblem && source === "Pick a scikit-learn model";
+    const csv = hasProblem && source === "From a hyperparameters CSV (param,value)";
     const saved = source === "From a saved model file (joblib/pickle)";
     window.__checkmlModelRevision = (window.__checkmlModelRevision || 0) + 1;
     const request = String(window.__checkmlModelRevision);

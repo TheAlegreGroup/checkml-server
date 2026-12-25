@@ -4,14 +4,13 @@
     const signature = JSON.stringify(selection);
     if (window.__checkmlValidationSelection === signature) return [skip, skip, skip, skip];
     window.__checkmlValidationSelection = signature;
-    const [csv, target, names, smiles, type, source, typeConfirmed,
-        descriptorsConfirmed, entriesConfirmed, paramsFile, estimator, parameters, version, catalogKey] = selection;
-    const inputsSignature = JSON.stringify([csv, target, names, smiles, type, source,
-        paramsFile, estimator, parameters, version, catalogKey]);
+    const [csv, target, names, type, source, typeConfirmed,
+        descriptorsConfirmed, entriesConfirmed, paramsFile, estimator, parameters, version, catalogKey, userSplitConfirmed, selectionReportingConfirmed] = selection;
+    const inputsSignature = JSON.stringify([csv, target, names, type]);
     const inputsChanged = window.__checkmlValidationInputs !== inputsSignature;
     window.__checkmlValidationInputs = inputsSignature;
-    const snapshot = [target, names, smiles, type, source, typeConfirmed,
-        descriptorsConfirmed, entriesConfirmed, estimator, parameters, version, catalogKey];
+    const snapshot = [target, names, type, source, typeConfirmed,
+        descriptorsConfirmed, entriesConfirmed, estimator, parameters, version, catalogKey, userSplitConfirmed, selectionReportingConfirmed];
     window.__checkmlValidationRevision = (window.__checkmlValidationRevision || 0) + 1;
     const request = String(window.__checkmlValidationRevision);
     const checking = '<div class="input-status-panel info" role="status">'
@@ -20,7 +19,8 @@
     // The upload inspector owns rejection/loading text until it enables the
     // column controls. A partial selection must not erase that explanation.
     const loaded = document.querySelector("#target-column input:not(:disabled)");
-    // Confirmation-only changes still validate and disable evaluation, but keep
-    // the dataset summary: its loading state changes layout and hides the boxes.
+    // Only dataset/role/problem changes replace the step 2 check. Model and
+    // confirmation edits still disable evaluation while preserving that check,
+    // so the controls needed to correct a model setting remain available.
     return [snapshot, request, csv && loaded && inputsChanged ? checking : skip, {__type__: "update", interactive: false}];
 }

@@ -15,7 +15,7 @@ from evaluation_state import EvaluationResultsState
 
 class EvaluationResultsTests(unittest.TestCase):
     def run_job(self, view):
-        return app.run_evaluate(None, None, None, None, "Regression", False, False, False,
+        return app.run_evaluate(None, None, None, "Regression", False, False, False,
                                 app.MODEL_SOURCE_DEFAULT, None, None, None, None,
                                 result_state=view)
 
@@ -23,22 +23,18 @@ class EvaluationResultsTests(unittest.TestCase):
         with patch.object(app.BACKENDS, "get") as prepare:
             generator = self.run_job(EvaluationResultsState())
             cleared = next(generator)
-            self.assertEqual(len(cleared), 18)
+            self.assertEqual(len(cleared), 12)
             self.assertIn("Checking evaluation inputs", cleared[0])
-            self.assertIn('data-progress-state="checking"', cleared[14])
+            self.assertIn('data-progress-state="checking"', cleared[8])
             self.assertNotIn("Results ready", cleared[1])
             self.assertEqual(cleared[2], "")
             self.assertIsNone(cleared[3])
             self.assertIsNone(cleared[4])
-            self.assertEqual(cleared[5], [])
-            self.assertNotIn("/gradio_api/file=", cleared[6])
-            self.assertEqual(cleared[7].choices, [])
-            for figure in cleared[8:11]:
-                self.assertEqual(len(figure.data), 0)
-            self.assertEqual(cleared[11], {})
-            self.assertIsNone(cleared[13])
-            self.assertIsNone(cleared[15])
-            self.assertEqual(cleared[16:], ("", ""))
+            self.assertNotIn("/gradio_api/file=", cleared[5])
+            self.assertEqual(cleared[6], {})
+            self.assertIsNone(cleared[7])
+            self.assertIsNone(cleared[9])
+            self.assertEqual(cleared[10:], ("", ""))
             prepare.assert_not_called()
             failed = list(generator)[-1]
             self.assertIn("could not be started", failed[0])
@@ -58,7 +54,7 @@ class EvaluationResultsTests(unittest.TestCase):
                 output[0] = "old success"
                 output[3] = ["old-report.pdf"]
                 output[4] = "old-results.zip"
-                output[16] = "diagnosis"
+                output[10] = "diagnosis"
                 yield tuple(output)
             finally:
                 closed.set()
@@ -96,26 +92,7 @@ class EvaluationResultsTests(unittest.TestCase):
             self.assertEqual(result, (app.gr.skip(), app.gr.skip()))
             read.assert_not_called()
 
-    def test_old_prediction_table_selection_cannot_restore_cleared_plots(self):
-        view = EvaluationResultsState()
-        old_revision = view.begin()
-        view.invalidate()
-        with patch.object(app, "_plot_prediction_source") as render:
-            plots = app._reset_interactive_plots("old model", {"tables": {}, "_revision": old_revision}, view)
-            self.assertEqual(plots, tuple(app.gr.skip() for _ in range(4)))
-            render.assert_not_called()
 
-    def test_input_change_while_plots_render_discards_that_render(self):
-        view = EvaluationResultsState()
-        revision = view.begin()
-
-        def invalidate_while_rendering(*args):
-            view.invalidate()
-            return app._empty_interactive_figure()
-
-        with patch.object(app, "_plot_prediction_source", invalidate_while_rendering):
-            plots = app._reset_interactive_plots(None, {"tables": {}, "_revision": revision}, view)
-            self.assertEqual(plots, tuple(app.gr.skip() for _ in range(4)))
 
     def test_inputs_changed_while_log_is_read_also_discards_that_refresh(self):
         view = EvaluationResultsState()
@@ -147,8 +124,8 @@ class EvaluationResultsTests(unittest.TestCase):
     def test_stop_clears_reports_even_if_the_evaluation_is_only_queued(self):
         stopped = app.stop_evaluation(app.gr.Request(session_hash="queued-results-test"), EvaluationResultsState())
         self.assertIn("queued evaluation has been cancelled", stopped[0])
-        self.assertEqual(len(stopped), 18)
+        self.assertEqual(len(stopped), 12)
         self.assertIsNone(stopped[3])
         self.assertIsNone(stopped[4])
-        self.assertEqual(stopped[11], {})
-        self.assertIsNone(stopped[15])
+        self.assertEqual(stopped[6], {})
+        self.assertIsNone(stopped[9])

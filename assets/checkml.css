@@ -43,18 +43,33 @@
     gap: 1.25rem;
 }
 .space-topbar {
+    --topbar-inset: 1.1rem;
+    --topbar-spacing: .65rem;
     align-items: center;
-    border-bottom: 1px solid var(--checkml-line);
     color: var(--checkml-blue);
-    display: flex;
+    display: grid;
     font-size: .79rem;
     font-weight: 720;
-    gap: .75rem;
-    justify-content: space-between;
-    padding: .65rem 1.1rem;
+    grid-template-columns: fit-content(100%) minmax(0, 1fr);
+    row-gap: var(--topbar-spacing);
+    padding: var(--topbar-spacing) var(--topbar-inset);
 }
 .space-topbar-brand {
+    align-items: center;
+    display: flex;
+    grid-column: 1;
+    grid-row: 1;
+    justify-content: flex-start;
+    min-height: 32px;
     min-width: 0;
+    text-align: left;
+}
+.space-topbar-divider {
+    background: var(--checkml-line);
+    grid-column: 1 / -1;
+    grid-row: 2;
+    height: 1px;
+    margin-inline: calc(-1 * var(--topbar-inset));
 }
 .header-documentation-link {
     align-items: center;
@@ -63,8 +78,13 @@
     display: inline-flex;
     flex-shrink: 0;
     gap: .4rem;
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: start;
+    max-width: 100%;
     min-height: 32px;
-    padding: .2rem .25rem;
+    min-width: 0;
+    padding: 0;
     text-decoration: none;
 }
 .header-documentation-link:hover {
@@ -323,7 +343,7 @@
     border: 0;
     display: grid !important;
     gap: .65rem;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     height: auto !important;
 }
 /* Result cards wrap in a grid, so bypass Gradio's single-row tab measurement. */
@@ -368,9 +388,6 @@
     background: var(--checkml-blue-soft) !important;
     border-color: var(--checkml-blue) !important;
     box-shadow: none;
-}
-.plot-inspector {
-    min-width: min(250px, 100%) !important;
 }
 @media (max-width: 860px) {
     #desktop-downloads { grid-template-columns: minmax(0, 1fr); }
@@ -459,8 +476,31 @@
     margin-inline-start: var(--dataset-box-inset) !important;
     width: calc(100% - var(--dataset-box-inset)) !important;
 }
-.setup-row > .workspace-card:first-child:has(.input-status-panel.pass) > #dataset-upload {
-    width: calc(100% - 2 * var(--dataset-box-inset)) !important;
+#dataset-upload button[aria-dropeffect="copy"] .wrap {
+    min-height: 190px;
+}
+#dataset-status .html-container {
+    padding: 0 var(--dataset-box-inset) 0 0 !important;
+}
+#dataset-status .input-status-panel {
+    margin-block: 0;
+}
+@media (min-width: 901px) {
+    #dataset-upload,
+    #dataset-status {
+        align-self: stretch;
+    }
+    #dataset-status,
+    #dataset-status .html-container,
+    #dataset-status .prose {
+        display: flex;
+        flex-direction: column;
+    }
+    #dataset-status .html-container,
+    #dataset-status .prose,
+    #dataset-status .input-status-panel {
+        flex: 1;
+    }
 }
 .workspace-card .label-wrap {
     border-radius: 8px;
@@ -509,7 +549,7 @@
 .info-accordion > .label-wrap > span:first-child::after,
 .result-help > summary > span:first-child::after {
     color: var(--body-text-color);
-    content: "Click to view the data table and target distribution";
+    content: "Click to view the data table";
     font-size: .8rem;
     font-weight: 400;
     grid-column: 2;
@@ -560,10 +600,12 @@
 .dataset-checks-card {
     align-self: start;
     gap: .65rem !important;
+    grid-column: 1 / -1;
     min-height: 0 !important;
     width: 100%;
 }
-.dataset-checks-card > .block:has(.html-container .prose:empty) {
+.dataset-checks-card > .block:has(.html-container .prose:empty),
+.setup-checks-card > .block:has(.html-container .prose:empty) {
     display: none;
 }
 .dataset-checks-card .html-container {
@@ -573,9 +615,6 @@
 .dataset-checks-card .html-container:has(.input-status-panel:is(.caution, .pass)) {
     padding-inline: var(--dataset-box-inset) !important;
 }
-.dataset-checks-card .html-container:has(.input-status-panel:is(.info, .fail)) {
-    padding-inline-end: var(--dataset-box-inset) !important;
-}
 .dataset-checks-card .form:has(> .dataset-check-confirmation) {
     gap: 0 !important;
     min-height: 0 !important;
@@ -583,24 +622,8 @@
     padding-inline: var(--dataset-box-inset) !important;
     overflow: visible !important;
 }
-.setup-row > .workspace-card:first-child:has(.input-status-panel.pass) > .block,
-.setup-row > .workspace-card:first-child:has(.input-status-panel.pass) > .dataset-checks-card {
-    grid-column: 1 / -1;
-}
 .setup-row > .workspace-card {
     min-width: 0 !important;
-}
-@media (min-width: 901px) {
-    .dataset-checks-card:has(.input-status-panel.info),
-    .setup-row > .workspace-card:first-child:has(.input-status-panel.info) > #dataset-upload {
-        align-self: end;
-    }
-    .dataset-checks-card:has(.input-status-panel.info) > .form {
-        display: none !important;
-    }
-    .dataset-checks-card .html-container:has(.input-status-panel.info) {
-        padding-block: 0 !important;
-    }
 }
 @media (max-width: 900px) {
     .setup-row,
@@ -610,7 +633,7 @@
     #dataset-upload {
         width: calc(100% - 2 * var(--dataset-box-inset)) !important;
     }
-    .dataset-checks-card .html-container:has(.input-status-panel:is(.info, .fail)) {
+    #dataset-status .html-container {
         padding-inline-start: var(--dataset-box-inset) !important;
     }
 }
@@ -649,6 +672,14 @@
     box-shadow: 0 2px 7px rgba(245, 158, 11, .18);
     color: var(--body-text-color) !important;
 }
+#descriptor-scope-confirmation {
+    /* Match the heading-to-box gap to the gap between confirmation boxes. */
+    margin-top: .25rem !important;
+}
+#selection-reporting-confirmation {
+    /* Adjacent checkboxes share a form without the column's .65rem gap. */
+    margin-top: .2rem !important;
+}
 .dataset-check-confirmation label,
 .dataset-check-confirmation span,
 .dataset-check-confirmation p {
@@ -656,6 +687,14 @@
     font-weight: 400 !important;
     opacity: 1 !important;
 }
+.dataset-check-confirmation strong { font-weight: 700 !important; }
+.dataset-check-confirmation a {
+    color: var(--checkml-blue) !important;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+#descriptor-scope-warning,
+#datapoint-scope-warning { display: none !important; }
 .form:has(> .dataset-check-confirmation) {
     /* Gradio's form wrapper otherwise shows as a grey strip under the box. */
     background: transparent !important;
@@ -710,6 +749,7 @@
     opacity: .55;
     pointer-events: none;
 }
+#evaluation-setup.step-locked > .setup-checks-card { opacity: 1; }
 .step-locked:focus-visible {
     outline: 3px solid var(--checkml-blue);
     outline-offset: 3px;
@@ -717,14 +757,35 @@
 .step-locked:is(:hover, :focus-visible) .step-lock-notice {
     border-color: var(--checkml-blue);
 }
+#problem-type input[type="radio"] {
+    appearance: none !important;
+    -webkit-appearance: none !important;
+    background: #fff !important;
+    border: 2px solid var(--checkbox-label-border-color) !important;
+    border-radius: 50% !important;
+    width: 1rem !important;
+    height: 1rem !important;
+    min-width: 1rem !important;
+    box-shadow: none !important;
+}
+#problem-type input[type="radio"]:checked {
+    border-color: var(--checkml-blue) !important;
+    background-image: radial-gradient(circle, var(--checkml-blue) 0 42%, transparent 46%) !important;
+}
 #problem-type-confirmation { display: none !important; }
 #descriptor-scope-confirmation,
-#datapoint-scope-confirmation { display: none !important; }
+#datapoint-scope-confirmation,
+#selection-reporting-confirmation,
+#user-split-confirmation { display: none !important; }
+.dataset-checks-card:has(.descriptor-scope-needed)
+#selection-reporting-confirmation { display: block !important; }
 .dataset-checks-card:has(.descriptor-scope-needed)
 #descriptor-scope-confirmation { display: block !important; }
 .dataset-checks-card:has(.datapoint-scope-needed)
 #datapoint-scope-confirmation { display: block !important; }
-.dataset-checks-card:has(#problem-type-warning .problem-type-needed)
+.dataset-checks-card:has(.user-split-needed)
+#user-split-confirmation { display: block !important; }
+#evaluation-setup:has(#problem-type-warning .problem-type-needed)
 #problem-type-confirmation { display: block !important; }
 .run-actions {
     align-items: center !important;
@@ -1116,62 +1177,6 @@
 .pass .test-state { color: var(--status-success-text); }
 .model-diagnostic + .model-diagnostic { border-top: 1px solid var(--border-color-primary); margin-top: 1.1rem; padding-top: 1.1rem; }
 @media (max-width: 720px) { .checkml-summary { grid-template-columns: 1fr; } }
-.interactive-plot { min-height: 520px; }
-.distribution-plot { min-height: 300px; }
-.structure-frame {
-    align-items: center;
-    background: #ffffff;
-    border-radius: 12px;
-    display: flex;
-    justify-content: center;
-    min-height: 360px;
-    overflow: hidden;
-    padding: .5rem;
-}
-.structure-frame img {
-    display: block;
-    height: auto;
-    max-height: 350px;
-    max-width: 100%;
-    object-fit: contain;
-}
-.structure-frame [hidden] { display: none !important; }
-.structure-placeholder {
-    color: var(--body-text-color);
-    font-size: .9rem;
-    padding: 2rem;
-    text-align: center;
-}
-.molecule-card {
-    background: color-mix(in srgb, var(--block-background-fill) 94%, var(--checkml-blue) 6%);
-    border: 1px solid var(--border-color-primary);
-    border-radius: 14px;
-    line-height: 1.5;
-    min-height: 112px;
-    padding: .85rem 1rem;
-}
-.molecule-card .mol-id { font-size: 1.02rem; font-weight: 750; }
-.molecule-card .mol-meta { color: var(--body-text-color-subdued); font-size: .86rem; }
-.inspector-controls { display: grid; gap: .65rem; margin-bottom: .75rem; min-width: 0; }
-.inspector-field { display: grid; gap: .25rem; min-width: 0; }
-.inspector-controls label { display: grid; font-size: .85rem; font-weight: 600; gap: .25rem; min-width: 0; }
-.inspector-controls :is(input, select) {
-    background: var(--input-background-fill, #f8fafc);
-    border: 1px solid var(--input-border-color, #cbd5e1);
-    border-radius: 10px;
-    box-sizing: border-box;
-    color: var(--body-text-color);
-    font: inherit;
-    font-weight: 400;
-    min-width: 0;
-    padding: .55rem .65rem;
-    width: 100%;
-}
-.inspector-count, .inspector-mode { color: var(--body-text-color-subdued); font-size: .8rem; margin: 0 0 .45rem; }
-.inspector-controls input::placeholder { color: #526079; opacity: 1; }
-.datapoint-inspector .molecule-card { overflow-wrap: anywhere; }
-.datapoint-inspector [hidden] { display: none !important; }
-.molecule-card code { overflow-wrap: anywhere; white-space: normal; }
 #run-button {
     background: var(--checkml-blue) !important;
     border: 0 !important;
@@ -1390,9 +1395,6 @@
 }
 .warning-disclosure[open] .warning-toggle { transform: rotate(45deg); }
 .warning-disclosure .warning-text { display: block; overflow-wrap: anywhere; }
-.warning-hint { display: block; font-size: .76rem; margin-top: .35rem; }
-.warning-disclosure[open] .warning-hint { font-size: 0; }
-.warning-disclosure[open] .warning-hint::after { content: "Click to collapse guidance"; font-size: .76rem; }
 .warning-guidance {
     border-left: 2px solid var(--checkml-blue-border);
     display: grid;

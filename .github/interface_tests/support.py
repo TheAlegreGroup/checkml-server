@@ -13,10 +13,14 @@ from playwright.sync_api import expect, sync_playwright
 from browser_diagnostics import is_deferred_resize_notification
 
 ROOT = Path(__file__).resolve().parents[2]
+REGISTRY = json.loads((ROOT / "checkml_versions.json").read_text())
 VERSIONS = sorted(
-    [entry["id"] for entry in json.loads((ROOT / "checkml_versions.json").read_text())["versions"]],
+    [entry["id"] for entry in REGISTRY["versions"]],
     key=lambda value: tuple(map(int, value.split("."))), reverse=True,
 )
+if REGISTRY.get("default") in VERSIONS:
+    VERSIONS.remove(REGISTRY["default"])
+    VERSIONS.insert(0, REGISTRY["default"])
 
 
 def observe_log_polls(page):
@@ -33,7 +37,7 @@ def observe_log_polls(page):
     return requests, float(timer["props"]["value"]), callback
 
 
-def dataset(path, *, rows=80, classification=False, smiles=False, partition=False):
+def dataset(path, *, rows=80, classification=False, partition=False):
     rng = random.Random(5741)
     records = []
     for index in range(rows):
@@ -45,8 +49,6 @@ def dataset(path, *, rows=80, classification=False, smiles=False, partition=Fals
             x1, x2 = rng.uniform(-4, 4), rng.uniform(-2, 2)
             target = 2.5 * x1 - .8 * x2 + rng.gauss(0, .15)
         record = {"Name": f"sample_{index:03d}", "Target_values": target, "x1": x1, "x2": x2}
-        if smiles:
-            record["SMILES"] = "CCO"
         if partition:
             record["Set"] = "Test" if index >= rows * .8 else "Training"
         records.append(record)
@@ -144,20 +146,44 @@ class BrowserCase(unittest.TestCase):
 
     def select(self, component_id, option):
         self.page.locator(f"#{component_id} input").click()
-        self.page.get_by_role("option", name=option, exact=True).click()
+        self.page.locator(f"#{component_id}").get_by_role("option", name=option, exact=True).click()
         expect(self.page.locator(f"#{component_id} input")).to_have_value(option)
 
-    def upload(self, path):
+    def upload(self, path, *, configure=False):
         self.page.locator('#dataset-upload input[type="file"]').set_input_files(str(path))
+        if configure:
+            expect(self.page.locator("#descriptor-scope-confirmation input")).to_be_visible(timeout=60_000)
+            expect(self.page.locator("#target-column input")).to_have_value("")
+            expect(self.page.locator("#names-column input")).to_have_value("")
+            expect(self.page.locator('#problem-type input:checked')).to_have_count(0)
+            expect(self.page.locator("#run-button")).to_be_disabled()
+            self.select_dataset_columns()
+
+    def select_dataset_columns(self, *, page=None, problem_type="Regression"):
+        page = page or self.page
+        expect(page.locator("#descriptor-scope-confirmation input")).to_be_visible(timeout=60_000)
+        self.confirm_scope(page=page, include_user_split=False)
+        expect(page.locator("#evaluation-setup")).not_to_have_attribute("aria-disabled", "true")
+        expect(page.locator("#target-column input")).to_be_enabled()
+        for component, value in (("names-column", "Name"), ("target-column", "Target_values")):
+            page.locator(f"#{component} input").click()
+            page.locator(f"#{component}").get_by_role("option", name=value, exact=True).click()
+            expect(page.locator(f"#{component} input")).to_have_value(value)
+        if problem_type:
+            page.locator("#problem-type").get_by_role("radio", name=problem_type, exact=True).check()
 
     def clear(self):
         self.page.locator("#dataset-upload").get_by_role("button", name="Clear", exact=True).click()
-        expect(self.page.locator(".input-status-panel.info")).to_be_visible(timeout=60_000)
+        expect(self.page.locator("#dataset-status .input-status-panel.info")).to_be_visible(timeout=60_000)
         expect(self.page.locator("#dataset-preview")).to_be_hidden(timeout=60_000)
 
-    def confirm_scope(self):
-        for component_id in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
-            self.page.locator(f'#{component_id} input[type="checkbox"]').check()
+    def confirm_scope(self, *, page=None, include_user_split=True):
+        page = page or self.page
+        for component_id in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
+            page.locator(f'#{component_id} input[type="checkbox"]').check()
+        split = page.locator('#user-split-confirmation input[type="checkbox"]')
+        if include_user_split and split.is_visible():
+            split.check()
 
     def wait_for_results(self):
         deadline = time.monotonic() + int(os.getenv("CHECKML_TEST_EVALUATION_TIMEOUT", "900"))

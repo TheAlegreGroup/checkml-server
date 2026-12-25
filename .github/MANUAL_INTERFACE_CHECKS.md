@@ -17,10 +17,14 @@ output. Accessibility-tree snapshots alone do not complete this section.
 - Before upload, Tab to steps 2 and 3. Their names, blocked state and upload/
   confirmation instructions should be available; their blocked controls should
   be excluded from keyboard navigation.
-- Upload a valid CSV. Read the selected column roles, problem-type radio buttons,
-  input summary and the descriptor/dataset confirmation labels. Tick one
+- Upload a valid CSV. Check that the descriptor/dataset confirmations are already
+  available and the target, name and problem type are unselected. Select each
+  required choice in step 2 and read its bottom status panel. Tick one
   confirmation at a time; step 3 should explain what is still missing, including
   a problem-type confirmation when applicable. Focus should stay with the user.
+- Upload a CSV containing `Set`. Confirm that evaluation requires acknowledging
+  user-defined splits and unavailable scores, and that at least two `Test` rows
+  are required. Clearing the dataset should reset this confirmation.
 - Try an invalid CSV (for example duplicate headers), read its failure details,
   and verify that evaluation stays unavailable until a corrected CSV is supplied.
 - Select a model, edit an optional hyperparameter and read its default. Parameter
@@ -32,10 +36,8 @@ output. Accessibility-tree snapshots alone do not complete this section.
 - Navigate result tabs, score values/unavailable states, warnings and help
   disclosures. Enter/Space should toggle help and expose its expanded state.
   Read the diagnostic legend and documentation links.
-- In classification results, use the search and native matrix-cell/datapoint
-  selectors. Read the selected ID, observed/predicted classes and structure
-  description or missing-structure message. Check the footer links and return
-  to the original evaluation after opening an external resource.
+- Navigate Diagnosis, PDF report and Downloads in Results. Check the footer
+  links and return to the original evaluation after opening an external resource.
 
 ## Safari and native zoom
 

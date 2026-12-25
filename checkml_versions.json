@@ -1,5 +1,7 @@
 {
+  "default": "1.0",
   "versions": [
+    {"id": "1.0", "package": "checkml"},
     {"id": "2.2.0"},
     {"id": "2.2.3"},
     {"id": "2.3.0"}

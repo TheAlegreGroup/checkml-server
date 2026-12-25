@@ -31,17 +31,22 @@ class DatasetPreviewTests(unittest.TestCase):
 
     def test_status_reports_full_dimensions_and_the_actual_preview_row_count(self):
         data = pd.DataFrame({"Name": [f"sample_{n}" for n in range(200)],
-                             "Target_values": np.arange(200) * .1, "SMILES": "CCO",
+                             "Target_values": np.arange(200) * .1,
                              **{f"x{n}": np.arange(200) for n in range(300)}})
         original = data.copy()
         with patch.object(app, "_read_csv", return_value=data):
             uploaded = app.inspect_training_csv("wide.csv")
-        status = uploaded[4]
+        self.assertFalse(uploaded[4].interactive)
+
+        status, _ = app.validate_training_selection(
+            "wide.csv", "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
+            dataframe=data,
+        )
         self.assertIn("input-status-panel pass", status)
-        self.assertEqual(uploaded[0].shape, (19, 303))
+        self.assertEqual(uploaded[0].shape, (19, 302))
         pd.testing.assert_frame_equal(uploaded[0], original.iloc[:19])
-        self.assertEqual(len(uploaded[5].data[0].x), 200)
+
         pd.testing.assert_frame_equal(data, original)
-        self.assertIn("200 entries", status)
-        self.assertIn("300 descriptors", status)
-        self.assertIn("Showing the first 19 rows", status)
+        self.assertIn("200 entries", uploaded[3])
+        self.assertIn("300 descriptors", uploaded[3])
+        self.assertIn("view the first 19 rows", uploaded[3])

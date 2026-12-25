@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-_SEMVER = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
+_SEMVER = re.compile(r"v?(\d+)\.(\d+)(?:\.(\d+))?")
 _VERSION_ASSIGNMENT = re.compile(r"""ROBERT_VERSION\s*=\s*["']([^"']+)["']""")
 RETRY_AFTER_SECONDS = 120
 
@@ -26,7 +26,7 @@ def version_key(text: str) -> tuple[int, int, int] | None:
     """Return the numeric ordering key for a stable release number."""
     match = _SEMVER.fullmatch(text)
     if match:
-        major, minor, patch = (int(part) for part in match.groups())
+        major, minor, patch = (int(part or 0) for part in match.groups())
         return major, minor, patch
     return None
 
@@ -45,6 +45,20 @@ def _installed_robert_version() -> str:
     return match.group(1).strip() if match else ""
 
 
+def _installed_checkml_version() -> str:
+    """Read the independent package version without importing its workflow."""
+    spec = importlib.util.find_spec("checkml")
+    locations = list(spec.submodule_search_locations or []) if spec else []
+    if not locations:
+        return ""
+    try:
+        source = (Path(locations[0]) / "_version.py").read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+    match = re.search(r'''__version__\s*=\s*["']([^"']+)["']''', source)
+    return match.group(1).strip() if match else ""
+
+
 def default_env_root() -> Path:
     """Use persistent Space storage when available."""
     configured = os.getenv("CHECKML_ENV_ROOT", "").strip()
@@ -60,6 +74,7 @@ def default_env_root() -> Path:
 class BackendVersion:
     id: str
     path: Path
+    package: str = "robert"
     requirements: list[str] = field(default_factory=list)
     builtin: bool = False
     status: str = "pending"
@@ -73,7 +88,7 @@ class BackendVersion:
 
     @property
     def requirement(self) -> str:
-        return f"robert=={self.id}"
+        return f"{self.package}=={self.id}"
 
     @property
     def ready(self) -> bool:
@@ -97,24 +112,33 @@ class BackendManager:
         payload = json.loads(registry_path.read_text(encoding="utf-8"))
         entries = payload["versions"]
         root = (env_root if env_root is not None else default_env_root()).resolve()
-        installed = _installed_robert_version()
+        installed = {"robert": _installed_robert_version(), "checkml": _installed_checkml_version()}
         self.versions: dict[str, BackendVersion] = {}
         for entry in entries:
             version_id = entry["id"]
             key = version_key(version_id)
-            if key is None or version_id != ".".join(map(str, key)) or version_id in self.versions:
+            canonical = {".".join(map(str, key)), ".".join(map(str, key[:2]))} if key else set()
+            if key is None or version_id not in canonical or version_id in self.versions:
                 raise ValueError(f"Invalid or duplicate CheckML release: {version_id}")
+            package = entry.get("package", "robert")
+            if package not in installed:
+                raise ValueError(f"Unsupported CheckML backend distribution: {package}")
             requirements = entry.get("requirements", [])
             self.versions[version_id] = BackendVersion(
                 id=version_id,
-                path=root / version_id / "venv",
+                path=root / (version_id if package == "robert" else f"checkml-{version_id}") / "venv",
+                package=package,
                 requirements=requirements,
-                builtin=version_id == installed and not requirements,
+                builtin=version_id == installed[package] and not requirements,
             )
         if not self.versions:
             raise ValueError("Configure at least one CheckML release.")
         self.version_ids = sorted(self.versions, key=version_key, reverse=True)
-        self.default_id = self.version_ids[0]
+        self.default_id = payload.get("default", self.version_ids[0])
+        if self.default_id not in self.versions:
+            raise ValueError("The default CheckML release must be present in the registry.")
+        self.version_ids.remove(self.default_id)
+        self.version_ids.insert(0, self.default_id)
         self._preparations: dict[str, Future[BackendVersion]] = {}
         self._preparation_lock = threading.Lock()
 

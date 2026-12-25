@@ -1,12 +1,11 @@
 # Web interface
 # Gradio is installed from sdk_version in README.md by Hugging Face.
 # For local/CI installation, run: python runtime_config.py --install
-plotly>=6.0,<7
-rdkit>=2024.3,<2027
 pypdf>=5.0,<7
 pymupdf>=1.24,<2
 reportlab>=4.0,<5
+python-docx>=1.2,<2
 psutil==7.2.2
 
-# Base environment for the first published CheckML release.
-robert==2.2.0
+# Independent CheckML; its only distribution dependency is the lean ROBERT base.
+checkml==1.0

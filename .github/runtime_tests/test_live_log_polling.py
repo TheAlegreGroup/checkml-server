@@ -80,20 +80,20 @@ class LiveLogPollingTests(unittest.TestCase):
 
     def test_terminal_outputs_keep_the_log_available_but_mark_it_inactive(self):
         stopped = app._empty_evaluation_outputs(stopped=True, log_path=self.path, revision=self.revision)
-        self.assertFalse(stopped[15]["active"])
-        self.assertEqual(stopped[15]["path"], str(self.path))
+        self.assertFalse(stopped[9]["active"])
+        self.assertEqual(stopped[9]["path"], str(self.path))
 
     def test_validation_failure_cannot_enable_automatic_polling(self):
         with patch.object(app.BACKENDS, "get") as prepare:
             outputs = list(app.run_evaluate(
-                None, None, None, None, "Regression", False, False, False,
+                None, None, None, "Regression", False, False, False,
                 app.MODEL_SOURCE_DEFAULT, None, None, None, None,
                 request=self.request, result_state=self.view,
             ))
             prepare.assert_not_called()
         for output in outputs:
-            if output[15] is not None:
-                self.assertFalse(output[15]["active"])
+            if output[9] is not None:
+                self.assertFalse(output[9]["active"])
 
 
 if __name__ == "__main__":

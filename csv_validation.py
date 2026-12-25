@@ -242,11 +242,13 @@ def protocol_issues(dataframe: pd.DataFrame, target: str, names: str, problem_ty
     partition_columns = [column for column in dataframe.columns if str(column).casefold() == "set"]
     test = dataframe[partition_columns[0]].astype(str).str.strip().str.casefold().eq("test") if partition_columns else pd.Series(False, index=dataframe.index)
     manual = bool(test.any())
+    if partition_columns and not manual:
+        return issues + ["The Set column must mark at least two rows as Test (any capitalization) for a user-defined test partition. Add the Test rows or remove the Set column to use CheckML's standard split and receive scores."]
     if manual:
         training_values = labels.loc[~test]
         test_values = labels.loc[test]
         if len(test_values) < 2:
-            issues.append("The Set column selects fewer than two test rows. Mark at least two rows as Test so test-set metrics can be evaluated.")
+            issues.append("The Set column selects fewer than two test rows. Mark at least two rows as Test (any capitalization) so test-set metrics can be evaluated.")
         if len(training_values) < CV_FOLDS:
             issues.append(f"The Set column leaves only {len(training_values)} training/CV row(s). At least {CV_FOLDS} non-Test rows are required for {CV_FOLDS}-fold cross-validation. Correct the partition in the CSV.")
     else:

@@ -63,7 +63,7 @@ print('Concurrent cold-start requests passed')
         return app._read_csv(path)
 
     def issues(self, dataframe, problem="Regression"):
-        return app._dataset_validation_issues(dataframe, "Target_values", "Name", None, problem)[1]
+        return app._dataset_validation_issues(dataframe, "Target_values", "Name", problem)[1]
 
     def test_preflight_constants_match_the_published_backend(self):
         from robert.argument_parser import var_dict
@@ -179,29 +179,35 @@ print('Concurrent cold-start requests passed')
         data["Set"] = ["Training"] * 64 + ["Test"] * 16
         self.assertEqual(self.issues(data, "Classification"), [])
 
-    def test_partition_aliases_and_the_documented_no_test_fallback_are_valid(self):
+    def test_partition_aliases_are_valid_and_missing_test_rows_are_rejected(self):
         for column in ["Set", "set", "SET"]:
             data = frame()
-            data[column] = ["Training"] * 64 + [" test "] * 16
-            self.assertEqual(self.issues(data), [])
+            for label in ("Test", "test", "TEST", "tEsT", " test "):
+                with self.subTest(column=column, label=label):
+                    data[column] = ["Training"] * 64 + [label] * 16
+                    self.assertEqual(self.issues(data), [])
+                    status, valid = app._loaded_dataset_status(data, "Target_values", "Name", "Regression")
+                    self.assertTrue(valid)
+                    self.assertIn("16 <code>Test</code>", status)
+                    self.assertIn("no CheckML score", status)
             data[column] = "Training"
-            self.assertEqual(self.issues(data), [])
+            self.assertIn("must mark at least two rows as Test", " ".join(self.issues(data)))
 
     def test_confirmations_and_direct_execution_cannot_override_invalid_csv(self):
         invalid = frame()
         invalid.loc[1, "Name"] = invalid.loc[0, "Name"]
         path = self.root / "invalid.csv"
         invalid.to_csv(path, index=False)
-        status, button = app.validate_training_selection(str(path), "Target_values", "Name", None, "Regression",
-                                                         app.MODEL_SOURCE_DEFAULT, True, True, True)
+        status, button = app.validate_training_selection(str(path), "Target_values", "Name", "Regression",
+                                                         app.MODEL_SOURCE_DEFAULT, True, True, True, confirm_selection_reporting=True)
         self.assertIn('input-status-panel fail', status)
         self.assertNotIn('input-status-panel pass', status)
         self.assertFalse(button.interactive)
         jobs = self.root / "jobs"
         jobs.mkdir()
         with patch.object(app, "JOB_ROOT", jobs), patch.object(app.subprocess, "Popen") as launch, patch.object(app.BACKENDS, "get") as backend:
-            result = list(app.run_evaluate(str(path), "Target_values", "Name", None, "Regression", True, True, True,
-                                          app.MODEL_SOURCE_DEFAULT, None, None, None, None))[-1]
+            result = list(app.run_evaluate(str(path), "Target_values", "Name", "Regression", True, True, True,
+                                          app.MODEL_SOURCE_DEFAULT, None, None, None, None, confirm_selection_reporting=True))[-1]
         self.assertIn("CSV failed the input checks", result[0])
         launch.assert_not_called()
         backend.assert_not_called()
@@ -214,7 +220,7 @@ print('Concurrent cold-start requests passed')
             with self.subTest(target=target, names=names):
                 result = app.validate_training_snapshot(
                     "late-upload-validation", str(path), None,
-                    [target, names, None, "Regression", app.MODEL_SOURCE_DEFAULT,
+                    [target, names, "Regression", app.MODEL_SOURCE_DEFAULT,
                      False, False, False, None, [], app.BACKENDS.default_id, ""],
                 )
                 self.assertFalse(result["valid"])
@@ -226,7 +232,90 @@ print('Concurrent cold-start requests passed')
         path = self.root / "corrected.csv"
         data.loc[1, "Name"] = data.loc[0, "Name"]
         data.to_csv(path, index=False)
-        self.assertIn('input-status-panel fail', app.inspect_training_csv(str(path))[4])
+        app.inspect_training_csv(str(path))
+        self.assertIn('input-status-panel fail', app.validate_training_selection(
+            str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
+         confirm_selection_reporting=True)[0])
         data.loc[1, "Name"] = "sample_1"
         data.to_csv(path, index=False)
-        self.assertIn('input-status-panel pass', app.inspect_training_csv(str(path))[4])
+        uploaded = app.inspect_training_csv(str(path))
+        self.assertIsNone(uploaded[1].value)
+        self.assertIsNone(uploaded[2].value)
+        self.assertIn('input-status-panel pass', app.validate_training_selection(
+            str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
+         confirm_selection_reporting=True)[0])
+
+    def test_upload_requires_explicit_roles_even_for_familiar_headers(self):
+        for headers in (("Name", "Target_values"), ("code_name", "y"),
+                        ("sample", "measurement")):
+            with self.subTest(headers=headers):
+                names, target = headers
+                data = frame().rename(columns={"Name": names, "Target_values": target})
+                path = self.root / "roles.csv"
+                data.to_csv(path, index=False)
+                uploaded = app.inspect_training_csv(str(path))
+                for dropdown in uploaded[1:3]:
+                    self.assertIsNone(dropdown.value)
+                    self.assertEqual([choice[0] for choice in dropdown.choices], list(data.columns))
+                self.assertFalse(uploaded[4].interactive)
+                self.assertIn('input-status-panel pass', uploaded[3])
+                self.assertIn('CSV loaded', uploaded[3])
+                self.assertNotIn('Input check failed', uploaded[3])
+
+                for chosen_target, chosen_names, enabled in ((None, None, False), (target, None, False),
+                                                             (None, names, False), (target, target, False),
+                                                             (target, names, True)):
+                    status, button = app.validate_training_selection(
+                        str(path), chosen_target, chosen_names, "Regression", app.MODEL_SOURCE_DEFAULT,
+                        True, True, True,
+                     confirm_selection_reporting=True)
+                    self.assertEqual(button.interactive, enabled)
+                    if not chosen_target or not chosen_names:
+                        self.assertIn('input-status-panel info', status)
+                        self.assertNotIn('Input check failed', status)
+                replacement = app.inspect_training_csv(str(path))
+                self.assertTrue(all(dropdown.value is None for dropdown in replacement[1:3]))
+                self.assertFalse(replacement[4].interactive)
+
+    def test_descriptor_capacity_uses_selected_roles_and_optional_partition(self):
+        data = frame()
+        path = self.root / "descriptors.csv"
+        data.to_csv(path, index=False)
+        _, button = app.validate_training_selection(
+            str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
+            True, True, True,
+         confirm_selection_reporting=True)
+        self.assertTrue(button.interactive)
+        wide = pd.DataFrame({"Name": data["Name"], "Target_values": data["Target_values"],
+                             **{f"x{i}": data["x1"] for i in range(app.MAX_DESCRIPTORS)}})
+        wide["Set"] = ["Training"] * 64 + ["Test"] * 16
+        wide.to_csv(path, index=False)
+        uploaded = app.inspect_training_csv(str(path))
+        self.assertFalse(uploaded[0].empty)
+        _, button = app.validate_training_selection(
+            str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
+            True, True, True, confirm_user_split=True,
+         confirm_selection_reporting=True)
+        self.assertTrue(button.interactive)
+        wide = wide.drop(columns="Set")
+        wide["extra_descriptor"] = data["x1"]
+        wide.to_csv(path, index=False)
+        status, button = app.validate_training_selection(
+            str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
+            True, True, True,
+         confirm_selection_reporting=True)
+        self.assertIn("301 descriptors", status)
+        self.assertFalse(button.interactive)
+
+    def test_text_metadata_is_not_silently_excluded_from_descriptors(self):
+        data = frame()
+        data["SMILES"] = "CCO"
+        path = self.root / "text_metadata.csv"
+        data.to_csv(path, index=False)
+        status, button = app.validate_training_selection(
+            str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
+            True, True, True,
+         confirm_selection_reporting=True)
+        self.assertIn("Descriptor columns containing text", status)
+        self.assertIn("SMILES", status)
+        self.assertFalse(button.interactive)

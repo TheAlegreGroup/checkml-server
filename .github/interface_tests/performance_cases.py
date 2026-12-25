@@ -13,6 +13,5 @@ def large_dataset(path, *, rows=10_000, descriptors=300, classification=False):
     frame.insert(0, "Target_values", np.arange(rows) % 4 if classification
                  else np.round(frame["x1"] * .015 - frame["x2"] * .01, 4))
     frame.insert(0, "Name", [f"sample_{index:05d}" for index in range(rows)])
-    frame["SMILES"] = [f"[CH3:{index + 1}]CO" for index in range(rows)]
     frame.to_csv(path, index=False)
     return frame
