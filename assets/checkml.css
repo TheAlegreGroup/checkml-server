@@ -59,10 +59,10 @@
     display: flex;
     grid-column: 1;
     grid-row: 1;
-    justify-content: center;
+    justify-content: flex-start;
     min-height: 32px;
     min-width: 0;
-    text-align: center;
+    text-align: left;
 }
 .space-topbar-divider {
     background: var(--checkml-line);
@@ -80,11 +80,11 @@
     gap: .4rem;
     grid-column: 1;
     grid-row: 3;
-    justify-self: center;
+    justify-self: start;
     max-width: 100%;
     min-height: 32px;
     min-width: 0;
-    padding: 0 .25rem;
+    padding: 0;
     text-decoration: none;
 }
 .header-documentation-link:hover {
