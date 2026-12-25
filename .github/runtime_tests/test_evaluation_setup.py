@@ -144,6 +144,19 @@ class EvaluationSetupTests(unittest.TestCase):
         self.assertIn("Upload the model hyperparameters CSV", result["model_status"])
         self.assertFalse(result["valid"])
 
+    def test_user_split_confirmation_is_hidden_until_a_set_column_is_uploaded(self):
+        initial = next(component["props"] for component in app.demo.config["components"]
+                       if component["props"].get("elem_id") == "user-split-confirmation")
+        self.assertFalse(initial["visible"])
+        self.assertFalse(initial["interactive"])
+        uploaded = app.inspect_training_csv(str(self.path))
+        self.assertEqual(uploaded[14], "")
+        self.assertFalse(uploaded[15].visible)
+        self.assertFalse(uploaded[15].interactive)
+        self.assertFalse(uploaded[15].value)
+        _, button = self.validate()
+        self.assertTrue(button.interactive)
+
     def test_set_column_requires_an_explicit_no_score_acknowledgement(self):
         for column in ("Set", "set", "SET"):
             with self.subTest(column=column):
@@ -153,6 +166,8 @@ class EvaluationSetupTests(unittest.TestCase):
                 uploaded = app.inspect_training_csv(str(self.path))
                 self.assertIn("user-split-needed", uploaded[14])
                 self.assertIn("No CheckML scores will be provided", uploaded[14])
+                self.assertTrue(uploaded[15].visible)
+                self.assertTrue(uploaded[15].interactive)
                 self.assertFalse(uploaded[15].value)
                 for confirmed in (False, True):
                     status, button = app.validate_training_selection(
@@ -164,6 +179,8 @@ class EvaluationSetupTests(unittest.TestCase):
         cleared = app.reset_training_csv()
         self.assertEqual(cleared[14], "")
         self.assertFalse(cleared[15].value)
+        self.assertFalse(cleared[15].visible)
+        self.assertFalse(cleared[15].interactive)
 
     def test_direct_evaluation_cannot_bypass_user_split_confirmation_or_test_rows(self):
         self.data["Set"] = ["Training"] * 29 + ["Test"] * 8

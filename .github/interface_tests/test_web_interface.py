@@ -750,9 +750,10 @@ class InterfaceTests(BrowserCase):
 
     def test_user_defined_splits_require_confirmation_and_test_rows(self):
         source = self.artifacts / "custom_splits.csv"
+        confirmation = self.page.locator('#user-split-confirmation input[type="checkbox"]')
+        expect(confirmation).to_be_hidden()
         records = dataset(source, partition=True)
         self.upload(source, configure=True)
-        confirmation = self.page.locator('#user-split-confirmation input[type="checkbox"]')
         expect(confirmation).to_be_visible(timeout=60_000)
         expect(confirmation).not_to_be_checked()
         expect(self.page.locator('#user-split-warning')).to_contain_text("No CheckML scores will be provided")

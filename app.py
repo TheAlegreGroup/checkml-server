@@ -936,12 +936,13 @@ def _set_column(dataframe: pd.DataFrame) -> str | None:
 
 
 def _user_split_controls(dataframe: pd.DataFrame | None = None) -> tuple[str, gr.Checkbox]:
+    has_user_split = dataframe is not None and _set_column(dataframe) is not None
     checkbox = gr.Checkbox(
-        value=False, visible=True, interactive=True,
+        value=False, visible=has_user_split, interactive=has_user_split,
         label="I understand that I am providing user-defined data splits and no CheckML scores will be provided.",
         elem_id="user-split-confirmation", elem_classes="dataset-check-confirmation",
     )
-    if dataframe is None or _set_column(dataframe) is None:
+    if not has_user_split:
         return "", checkbox
     return (
         '<div class="input-status-panel caution user-split-needed">'
