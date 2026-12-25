@@ -1108,6 +1108,8 @@ class EvaluationTests(BrowserCase):
             expect(self.page.locator("#model-source input")).to_have_value("Pick a scikit-learn model")
         self.confirm_scope()
         if classification:
+            # First use of a legacy release installs/probes its isolated backend.
+            expect(self.page.locator("#sklearn-estimator input")).to_be_enabled(timeout=180_000)
             self.select("sklearn-estimator", "LogisticRegression")
         if parameters:
             self.select("model-source", "From a hyperparameters CSV (param,value)")
