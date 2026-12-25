@@ -702,8 +702,9 @@ class InterfaceTests(BrowserCase):
             "corresponding exactly to those used by the fitted model (i.e., not the original descriptor library or variables removed during feature selection)."
         )
         expect(self.page.locator("#datapoint-scope-confirmation")).to_contain_text(
-            "I confirm that this CSV contains 120 datapoints, corresponding to all the training, validation and held-out test entries used."
+            "I confirm that this CSV contains 120 datapoints, corresponding to all the training, validation and held-out test entries used (i.e., not only a subset)."
         )
+        expect(self.page.locator("#datapoint-scope-confirmation strong")).to_have_text("120 datapoints")
         expect(self.page.locator('#descriptor-scope-confirmation input')).to_be_visible()
         expect(self.page.locator('#datapoint-scope-confirmation input')).to_be_visible()
         expect(self.page.locator("#setup-status")).to_contain_text("target values column, name column and problem type")
@@ -757,7 +758,10 @@ class InterfaceTests(BrowserCase):
         expect(self.page.locator("#descriptor-scope-confirmation input")).to_have_accessible_name(
             "I confirm that this CSV contains 10 final descriptor column(s) corresponding exactly to those used by the fitted model (i.e., not the original descriptor library or variables removed during feature selection)."
         )
-        expect(self.page.locator("#datapoint-scope-confirmation")).to_contain_text("37 datapoints")
+        expect(self.page.locator("#datapoint-scope-confirmation strong")).to_have_text("37 datapoints")
+        expect(self.page.locator("#datapoint-scope-confirmation input")).to_have_accessible_name(
+            "I confirm that this CSV contains 37 datapoints, corresponding to all the training, validation and held-out test entries used (i.e., not only a subset)."
+        )
         expect(preview).to_be_visible(timeout=60_000)
         expect(preview).not_to_have_class(re.compile(r"\bopen\b"))
         expect(self.page.locator("#run-button")).to_be_disabled()

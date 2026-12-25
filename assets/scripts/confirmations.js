@@ -4,11 +4,11 @@
   if (!root || window.__checkmlStepAccess) return;
   window.__checkmlStepAccess = true;
   const checked = (id) => Boolean(document.querySelector(`#${id} input`)?.checked);
-  const emphasizeDescriptorCount = () => {
-    const label = document.querySelector("#descriptor-scope-confirmation .label-text");
+  const emphasizeScopeCount = (id) => {
+    const label = document.querySelector(`#${id} .label-text`);
     const text = label?.firstChild;
     if (text?.nodeType !== Node.TEXT_NODE) return;
-    const match = text.nodeValue.match(/^(I confirm that this CSV contains )([\d,]+ final descriptor column\(s\))([\s\S]*)$/);
+    const match = text.nodeValue.match(/^(I confirm that this CSV contains )([\d,]+ (?:final descriptor column\(s\)|datapoints))([\s\S]*)$/);
     if (!match) return;
     // Retain Gradio's text node so later label/count updates still reach it.
     label.querySelectorAll("[data-checkml-confirmation-part]").forEach(node => node.remove());
@@ -45,7 +45,8 @@
     }
   };
   const refresh = () => {
-    emphasizeDescriptorCount();
+    emphasizeScopeCount("descriptor-scope-confirmation");
+    emphasizeScopeCount("datapoint-scope-confirmation");
     const target = document.querySelector("#target-column input");
     const setupLocked = !target || target.disabled || target.getAttribute("aria-disabled") === "true";
     setLocked(document.getElementById("evaluation-setup"), setupLocked, "2 · Evaluation setup",

@@ -991,7 +991,8 @@ def _dataset_scope_controls(
             visible=True,
             label=(
                 f"I confirm that this CSV contains {len(dataframe):,} datapoints, "
-                "corresponding to all the training, validation and held-out test entries used."
+                "corresponding to all the training, validation and held-out test entries used "
+                "(i.e., not only a subset)."
             ),
             elem_id="datapoint-scope-confirmation",
             elem_classes="dataset-check-confirmation",

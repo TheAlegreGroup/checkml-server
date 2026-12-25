@@ -37,7 +37,7 @@ class EvaluationSetupTests(unittest.TestCase):
                 result = app.inspect_training_csv(str(self.path), problem)
                 self.assertIn("2 final descriptor column(s)", result[9].label)
                 self.assertIn("not the original descriptor library or variables removed during feature selection", result[9].label)
-                self.assertIn("37 datapoints, corresponding to all the training, validation and held-out test entries used", result[11].label)
+                self.assertIn("37 datapoints, corresponding to all the training, validation and held-out test entries used (i.e., not only a subset).", result[11].label)
                 self.assertNotIn("input-status-panel", result[8] + result[10])
                 self.assertFalse(result[9].value)
                 self.assertFalse(result[11].value)
