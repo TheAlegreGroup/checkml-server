@@ -13,14 +13,14 @@ class DeployedRevisionTests(unittest.TestCase):
     def setUp(self):
         self.run = {
             "id": 10, "head_sha": "deployed", "head_branch": "main", "event": "push",
-            "head_repository": {"full_name": "TheAlegreGroup/checkml"},
+            "head_repository": {"full_name": "TheAlegreGroup/checkml-server"},
             "conclusion": "success", "html_url": "https://github.com/example/actions/runs/10",
         }
         self.comparison = {"status": "ahead", "merge_base_commit": {"sha": "deployed"}}
         self.job = {"name": "Deploy main to Hugging Face", "conclusion": "success"}
 
     def resolve(self, read, base="base"):
-        return deployed_commit(read, "TheAlegreGroup/checkml", base)
+        return deployed_commit(read, "TheAlegreGroup/checkml-server", base)
 
     def test_successful_ancestor_is_selected_when_new_main_has_not_deployed(self):
         read = Mock(side_effect=[{"workflow_runs": [self.run]}, self.comparison, {"jobs": [self.job]}])

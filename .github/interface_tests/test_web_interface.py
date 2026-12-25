@@ -162,6 +162,55 @@ class InterfaceTests(BrowserCase):
                 route.fulfill(response=response)
             self.page.unroute("**/gradio_api/run/predict", delay_catalog)
 
+    def test_back_to_back_catalog_results_keep_the_latest_version_ready(self):
+        self.configure_ridge()
+        expect(self.page.locator("#run-button")).to_be_enabled()
+        config = self.page.request.get(urljoin(self.page.url, "/config")).json()
+        component = next(c["id"] for c in config["components"] if c["props"].get("elem_id") == "model-catalog-request")
+        callback = next(d["id"] for d in config["dependencies"] if [component, "change"] in d["targets"])
+        pending = []
+
+        def delay_catalog(route):
+            if route.request.method == "POST" and route.request.post_data_json.get("fn_index") == callback:
+                pending.append((route, route.fetch(timeout=120_000)))
+            else:
+                route.continue_()
+
+        self.page.route("**/gradio_api/run/predict", delay_catalog)
+        try:
+            self.select("checkml-version", VERSIONS[-1])
+            expect(self.page.locator("#run-button")).to_be_disabled()
+            expect(self.page.locator("#model-parameters-table")).to_be_hidden()
+            expect(self.page.locator("#model-settings-status")).to_contain_text("Loading model settings")
+            deadline = time.monotonic() + 120
+            while not pending and time.monotonic() < deadline:
+                self.page.wait_for_timeout(20)
+            self.assertEqual(len(pending), 1)
+            self.select("checkml-version", VERSIONS[0])
+            deadline = time.monotonic() + 120
+            while len(pending) < 2 and time.monotonic() < deadline:
+                self.page.wait_for_timeout(20)
+            self.assertEqual(len(pending), 2)
+            # Deliver the latest result and its obsolete predecessor together.
+            # Publication must capture each response before another completion
+            # can replace the hidden result component's value.
+            newest, newest_response = pending.pop()
+            old, response = pending.pop()
+            newest.fulfill(response=newest_response)
+            old.fulfill(response=response)
+            expect(self.page.locator("#model-settings-status")).to_contain_text(f"Model settings: CheckML {VERSIONS[0]}")
+            expect(self.parameter_cell("alpha", 1)).to_have_text("")
+            expect(self.page.locator("#run-button")).to_be_enabled()
+            self.page.wait_for_timeout(400)
+            expect(self.page.locator("#model-settings-status")).to_contain_text(f"Model settings: CheckML {VERSIONS[0]}")
+            expect(self.page.locator("#sklearn-estimator input")).to_have_value("Ridge")
+            expect(self.parameter_cell("alpha", 1)).to_have_text("")
+            expect(self.page.locator("#run-button")).to_be_enabled()
+        finally:
+            for route, response in pending:
+                route.fulfill(response=response)
+            self.page.unroute("**/gradio_api/run/predict", delay_catalog)
+
     def test_failed_catalog_hides_the_old_table_and_disables_evaluation_until_recovery(self):
         self.configure_ridge()
         config = self.page.request.get(urljoin(self.page.url, "/config")).json()
@@ -434,8 +483,8 @@ class InterfaceTests(BrowserCase):
         footer = self.page.get_by_role("contentinfo", name="CheckML resources", exact=True)
         project_links = footer.get_by_role("navigation", name="Project links", exact=True)
         destinations = (
-            ("Source code", "https://github.com/TheAlegreGroup/checkml"),
-            ("Report an interface issue", "https://github.com/TheAlegreGroup/checkml/issues/new?template=bug_report.md"),
+            ("Source code", "https://github.com/TheAlegreGroup/checkml-server"),
+            ("Report an interface issue", "https://github.com/TheAlegreGroup/checkml-server/issues/new?template=bug_report.md"),
             ("ROBERT core and protocols", "https://github.com/TheAlegreGroup/robert"),
         )
         expect(project_links.get_by_role("link")).to_have_count(3)
