@@ -4876,11 +4876,11 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         f"""
         <footer class="checkml-footer" role="contentinfo" aria-label="CheckML resources">
           <nav class="footer-project-links" aria-label="Project links">
-            <a href="https://github.com/TheAlegreGroup/checkml" target="_blank" rel="noopener noreferrer" tabindex="0">
+            <a href="https://github.com/TheAlegreGroup/checkml-server" target="_blank" rel="noopener noreferrer" tabindex="0">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>
               <span>Source code</span>
             </a>
-            <a href="https://github.com/TheAlegreGroup/checkml/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer" tabindex="0">
+            <a href="https://github.com/TheAlegreGroup/checkml-server/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer" tabindex="0">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg>
               <span>Report an interface issue</span>
             </a>
@@ -5012,11 +5012,13 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                  sklearn_model, model_parameter_table, model_params_file, model_file, model_catalog_key, run_button],
         js=SCRIPTS["start-model-settings"], queue=False, trigger_mode="multiple",
     )
-    catalog_event = model_catalog_request.change(
+    model_catalog_request.change(
         fn=load_model_settings_event, inputs=model_catalog_selection, outputs=model_catalog_result,
         queue=False, trigger_mode="multiple", show_progress="hidden", api_visibility="private",
     )
-    catalog_event.then(
+    # Capture each response as its result component changes. A chained callback
+    # can read an older response that completed later and replaced that value.
+    model_catalog_result.change(
         fn=None, inputs=[model_catalog_result, model_catalog_request],
         outputs=[model_settings_status, sklearn_model, model_parameter_table, model_catalog_key],
         js=SCRIPTS["publish-model-settings"], queue=False, trigger_mode="multiple",
@@ -5032,13 +5034,13 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         outputs=[validation_snapshot, validation_request, file_status, run_button],
         js=SCRIPTS["start-input-validation"], queue=False, trigger_mode="multiple",
     )
-    validation_event = validation_request.change(
+    validation_request.change(
         fn=validate_training_snapshot,
         inputs=[validation_request, training_file, model_params_file, validation_snapshot], outputs=validation_result,
         queue=False, trigger_mode="multiple", show_progress="hidden",
         api_visibility="private",
     )
-    validation_event.then(
+    validation_result.change(
         fn=None, inputs=[validation_result, validation_request],
         outputs=[file_status, run_button], js=SCRIPTS["publish-input-validation"],
         queue=False, trigger_mode="multiple",

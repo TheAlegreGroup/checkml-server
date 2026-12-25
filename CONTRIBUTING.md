@@ -1,5 +1,26 @@
 # Developing the CheckML interface
 
+## Repository and automatic deployment
+
+The web interface lives in
+[`TheAlegreGroup/checkml-server`](https://github.com/TheAlegreGroup/checkml-server).
+The public application remains [checkml.org](https://www.checkml.org), backed by
+the existing [Hugging Face Space](https://huggingface.co/spaces/alegregroup/CheckML).
+
+`.github/workflows/deploy-huggingface.yml` validates pull requests targeting
+`main`. Pushes to `main` deploy to that Space after validation, startup, and
+interface checks pass. The deployment uses the repository's `HF_TOKEN` secret
+and reads its GitHub source name from `github.repository`. Manual runs on `main`
+use the same checks and deployment steps.
+
+After a GitHub repository rename, update local Git remotes, source/issue links,
+badges, and coverage-service links. Run the workflow on `main` before validating
+new pull requests: the deployment marker records the GitHub repository name,
+and pull-request checks require it to match the current repository. Keep the
+Space ID, public domain, and CheckML application title unless those services
+are being renamed separately. If the old GitHub name is reused for another
+repository, its redirect to the server repository stops working.
+
 ## Runtime versions
 
 Change `python_version` and `sdk_version` only in the YAML configuration at the
@@ -167,7 +188,7 @@ ROBERT's scientific implementation, which lives in the ROBERT repository. The
 existing browser and scientific checks still run independently.
 
 Coverage XML is saved as the `checkml-python-coverage` Actions artifact and
-uploaded to [Codecov](https://codecov.io/gh/TheAlegreGroup/checkml). Enable this
+uploaded to [Codecov](https://codecov.io/gh/TheAlegreGroup/checkml-server). Enable this
 repository in the Codecov GitHub integration before expecting a percentage in
 the README badge. Uploads prefer the `CODECOV_TOKEN` Actions repository secret
 when configured, and otherwise use GitHub OIDC. To configure the secret, copy
