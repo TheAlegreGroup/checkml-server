@@ -29,7 +29,7 @@ class DeploymentVerificationTests(unittest.TestCase):
                 "domains": [{"domain": "example.hf.space", "stage": "READY"}],
             },
         }
-        self.marker = {"commit": "github-commit", "repository": "TheAlegreGroup/checkml"}
+        self.marker = {"commit": "github-commit", "repository": "TheAlegreGroup/checkml-server"}
 
     def verify(self, payload=None):
         responses = [self.info, self.marker, {"components": []}, self.info]
@@ -37,7 +37,7 @@ class DeploymentVerificationTests(unittest.TestCase):
             verifier, "urlopen", return_value=io.BytesIO(self.payload if payload is None else payload)
         ):
             return verifier.verify_once(
-                self.hashes, "github-commit", "TheAlegreGroup/checkml", "alegregroup/CheckML"
+                self.hashes, "github-commit", "TheAlegreGroup/checkml-server", "alegregroup/CheckML"
             )
 
     def test_correct_files_and_running_revision_pass(self):
@@ -133,7 +133,7 @@ class DeploymentVerificationTests(unittest.TestCase):
         with patch.object(verifier, "read_json", side_effect=[self.info, self.marker, {"components": []}, changed]), \
                 patch.object(verifier, "urlopen", return_value=io.BytesIO(self.payload)):
             with self.assertRaises(verifier.Waiting):
-                verifier.verify_once(self.hashes, "github-commit", "TheAlegreGroup/checkml", "alegregroup/CheckML")
+                verifier.verify_once(self.hashes, "github-commit", "TheAlegreGroup/checkml-server", "alegregroup/CheckML")
 
 
 if __name__ == "__main__":

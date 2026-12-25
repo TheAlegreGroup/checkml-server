@@ -4876,11 +4876,11 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         f"""
         <footer class="checkml-footer" role="contentinfo" aria-label="CheckML resources">
           <nav class="footer-project-links" aria-label="Project links">
-            <a href="https://github.com/TheAlegreGroup/checkml" target="_blank" rel="noopener noreferrer" tabindex="0">
+            <a href="https://github.com/TheAlegreGroup/checkml-server" target="_blank" rel="noopener noreferrer" tabindex="0">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16"/></svg>
               <span>Source code</span>
             </a>
-            <a href="https://github.com/TheAlegreGroup/checkml/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer" tabindex="0">
+            <a href="https://github.com/TheAlegreGroup/checkml-server/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer" tabindex="0">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 4h.01"/></svg>
               <span>Report an interface issue</span>
             </a>

@@ -433,8 +433,8 @@ class InterfaceTests(BrowserCase):
         footer = self.page.get_by_role("contentinfo", name="CheckML resources", exact=True)
         project_links = footer.get_by_role("navigation", name="Project links", exact=True)
         destinations = (
-            ("Source code", "https://github.com/TheAlegreGroup/checkml"),
-            ("Report an interface issue", "https://github.com/TheAlegreGroup/checkml/issues/new?template=bug_report.md"),
+            ("Source code", "https://github.com/TheAlegreGroup/checkml-server"),
+            ("Report an interface issue", "https://github.com/TheAlegreGroup/checkml-server/issues/new?template=bug_report.md"),
             ("ROBERT core and protocols", "https://github.com/TheAlegreGroup/robert"),
         )
         expect(project_links.get_by_role("link")).to_have_count(3)
