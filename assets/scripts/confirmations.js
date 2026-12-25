@@ -4,6 +4,23 @@
   if (!root || window.__checkmlStepAccess) return;
   window.__checkmlStepAccess = true;
   const checked = (id) => Boolean(document.querySelector(`#${id} input`)?.checked);
+  const emphasizeDescriptorCount = () => {
+    const label = document.querySelector("#descriptor-scope-confirmation .label-text");
+    const text = label?.firstChild;
+    if (text?.nodeType !== Node.TEXT_NODE) return;
+    const match = text.nodeValue.match(/^(I confirm that this CSV contains )([\d,]+ final descriptor column\(s\))([\s\S]*)$/);
+    if (!match) return;
+    // Retain Gradio's text node so later label/count updates still reach it.
+    label.querySelectorAll("[data-checkml-confirmation-part]").forEach(node => node.remove());
+    text.nodeValue = match[1];
+    const count = document.createElement("strong");
+    count.dataset.checkmlConfirmationPart = "";
+    count.textContent = match[2];
+    const explanation = document.createElement("span");
+    explanation.dataset.checkmlConfirmationPart = "";
+    explanation.textContent = match[3];
+    label.append(count, explanation);
+  };
   const setAttribute = (node, name, value) => {
     if (value === null) {
       if (node.hasAttribute(name)) node.removeAttribute(name);
@@ -28,6 +45,7 @@
     }
   };
   const refresh = () => {
+    emphasizeDescriptorCount();
     const target = document.querySelector("#target-column input");
     const setupLocked = !target || target.disabled || target.getAttribute("aria-disabled") === "true";
     setLocked(document.getElementById("evaluation-setup"), setupLocked, "2 · Evaluation setup",
@@ -70,12 +88,12 @@
   const watched = "#target-column, #names-column, #problem-type, #setup-status, #problem-type-warning, #problem-type-confirmation, #descriptor-scope-warning, #descriptor-scope-confirmation, #datapoint-scope-warning, #datapoint-scope-confirmation, #user-split-warning, #user-split-confirmation";
   let pending = false;
   new MutationObserver((records) => {
-    const relevant = records.some((record) => record.target.closest?.(watched)
+    const relevant = records.some((record) => (record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement)?.closest(watched)
       || [...record.addedNodes, ...record.removedNodes].some((node) => node.matches?.(watched) || node.querySelector?.(watched)));
     if (!relevant || pending) return;
     pending = true;
     requestAnimationFrame(() => { pending = false; refresh(); });
-  }).observe(root, {childList: true, subtree: true, attributes: true,
+  }).observe(root, {childList: true, characterData: true, subtree: true, attributes: true,
     attributeFilter: ["disabled", "aria-disabled", "checked", "class", "hidden"]});
   refresh();
 }

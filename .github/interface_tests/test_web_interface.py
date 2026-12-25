@@ -362,7 +362,7 @@ class InterfaceTests(BrowserCase):
         dataset(source)
         self.upload(source, configure=True)
         expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
-        expect(self.page.locator(".input-status-panel.caution")).to_have_count(2)
+        expect(self.page.locator(".input-status-panel.caution")).to_have_count(0)
         assert_text_contrast(self, self.page.locator(".input-status-title, .input-status-panel p"), "pass-and-caution")
         self.page.locator(".dataset-checks-card").screenshot(path=str(self.artifacts / "validation-colors.png"))
         self.clear()
@@ -695,8 +695,15 @@ class InterfaceTests(BrowserCase):
         for column in ("target-column", "names-column"):
             expect(self.page.locator(f"#{column} input")).to_have_value("")
         expect(self.page.locator('#problem-type input:checked')).to_have_count(0)
-        expect(self.page.locator("#descriptor-scope-warning")).to_contain_text("2 final descriptor column(s)")
-        expect(self.page.locator("#datapoint-scope-warning")).to_contain_text("120 datapoints")
+        expect(self.page.locator("#descriptor-scope-warning")).to_be_hidden()
+        expect(self.page.locator("#datapoint-scope-warning")).to_be_hidden()
+        expect(self.page.locator("#descriptor-scope-confirmation strong")).to_have_text("2 final descriptor column(s)")
+        expect(self.page.locator("#descriptor-scope-confirmation")).to_contain_text(
+            "corresponding exactly to those used by the fitted model (i.e., not the original descriptor library or variables removed during feature selection)."
+        )
+        expect(self.page.locator("#datapoint-scope-confirmation")).to_contain_text(
+            "I confirm that this CSV contains 120 datapoints, corresponding to all the training, validation and held-out test entries used."
+        )
         expect(self.page.locator('#descriptor-scope-confirmation input')).to_be_visible()
         expect(self.page.locator('#datapoint-scope-confirmation input')).to_be_visible()
         expect(self.page.locator("#setup-status")).to_contain_text("target values column, name column and problem type")
@@ -741,7 +748,16 @@ class InterfaceTests(BrowserCase):
         self.clear()
         expect(self.page.locator("#run-button")).to_be_disabled()
         expect(self.page.locator("#target-column input")).to_be_disabled()
+        records = dataset(source, rows=37)
+        for record in records:
+            record.update({f"x{index}": index * .1 for index in range(3, 11)})
+        write_csv(source, records)
         self.upload(source, configure=True)
+        expect(self.page.locator("#descriptor-scope-confirmation strong")).to_have_text("10 final descriptor column(s)")
+        expect(self.page.locator("#descriptor-scope-confirmation input")).to_have_accessible_name(
+            "I confirm that this CSV contains 10 final descriptor column(s) corresponding exactly to those used by the fitted model (i.e., not the original descriptor library or variables removed during feature selection)."
+        )
+        expect(self.page.locator("#datapoint-scope-confirmation")).to_contain_text("37 datapoints")
         expect(preview).to_be_visible(timeout=60_000)
         expect(preview).not_to_have_class(re.compile(r"\bopen\b"))
         expect(self.page.locator("#run-button")).to_be_disabled()

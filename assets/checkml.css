@@ -679,6 +679,9 @@
     font-weight: 400 !important;
     opacity: 1 !important;
 }
+.dataset-check-confirmation strong { font-weight: 700 !important; }
+#descriptor-scope-warning,
+#datapoint-scope-warning { display: none !important; }
 .form:has(> .dataset-check-confirmation) {
     /* Gradio's form wrapper otherwise shows as a grey strip under the box. */
     background: transparent !important;
@@ -733,6 +736,7 @@
     opacity: .55;
     pointer-events: none;
 }
+#evaluation-setup.step-locked > .setup-checks-card { opacity: 1; }
 .step-locked:focus-visible {
     outline: 3px solid var(--checkml-blue);
     outline-offset: 3px;

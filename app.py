@@ -926,7 +926,7 @@ def _problem_type_controls(
 
 
 def _empty_scope_controls() -> tuple[str, gr.Checkbox, str, gr.Checkbox]:
-    # Keep both checkboxes mounted. CSS reveals them with their warning panels.
+    # Keep both checkboxes mounted. Scope markers reveal them after an upload.
     unchecked = gr.Checkbox(value=False, visible=True)
     return "", unchecked, "", unchecked
 
@@ -972,44 +972,26 @@ def _dataset_scope_controls(
     descriptor_count = max(0, len(_descriptor_columns(dataframe, None, None)) - 2)
     if len(dataframe) > MAX_ROWS or descriptor_count > MAX_DESCRIPTORS:
         return _empty_scope_controls()
-    split_note = (
-        'The <code>Set</code> split column is excluded from this count. '
-        if _set_column(dataframe) is not None else ''
-    )
     return (
-        (
-            '<div class="input-status-panel caution descriptor-scope-needed">'
-            '<div class="input-status-title">&#9888; Input check — confirm final descriptors</div>'
-            f'<p>Assuming one name/ID column and one target column, this CSV contains '
-            f'<strong>{descriptor_count:,} final descriptor column(s)</strong>. '
-            f'{split_note}'
-            'It must include only the descriptors used by the '
-            'fitted model—not the original descriptor library or variables removed during '
-            'feature selection.</p></div>'
-        ),
+        '<span class="descriptor-scope-needed" hidden aria-hidden="true"></span>',
         gr.Checkbox(
             value=False,
             visible=True,
             label=(
-                f"I confirm that these {descriptor_count:,} final descriptors are "
-                "exactly those used by the fitted model."
+                f"I confirm that this CSV contains {descriptor_count:,} final descriptor column(s) "
+                "corresponding exactly to those used by the fitted model (i.e., not the original "
+                "descriptor library or variables removed during feature selection)."
             ),
             elem_id="descriptor-scope-confirmation",
             elem_classes="dataset-check-confirmation",
         ),
-        (
-            '<div class="input-status-panel caution datapoint-scope-needed">'
-            '<div class="input-status-title">&#9888; Input check — confirm complete dataset</div>'
-            f'<p>This CSV currently contains <strong>{len(dataframe):,} datapoints</strong>. '
-            'Upload every datapoint used during model development, including the training, '
-            'validation and held-out test entries (if any), rather than only a subset.</p></div>'
-        ),
+        '<span class="datapoint-scope-needed" hidden aria-hidden="true"></span>',
         gr.Checkbox(
             value=False,
             visible=True,
             label=(
-                f"I confirm that this CSV contains all {len(dataframe):,} datapoints "
-                "used for training, validation and testing."
+                f"I confirm that this CSV contains {len(dataframe):,} datapoints, "
+                "corresponding to all the training, validation and held-out test entries used."
             ),
             elem_id="datapoint-scope-confirmation",
             elem_classes="dataset-check-confirmation",

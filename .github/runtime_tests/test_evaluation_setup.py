@@ -35,9 +35,10 @@ class EvaluationSetupTests(unittest.TestCase):
         for problem in (None, "Regression", "Classification"):
             with self.subTest(previous_problem=problem):
                 result = app.inspect_training_csv(str(self.path), problem)
-                self.assertIn("2 final descriptor column(s)", result[8])
-                self.assertIn("Assuming one name/ID column and one target column", result[8])
-                self.assertIn("37 datapoints", result[10])
+                self.assertIn("2 final descriptor column(s)", result[9].label)
+                self.assertIn("not the original descriptor library or variables removed during feature selection", result[9].label)
+                self.assertIn("37 datapoints, corresponding to all the training, validation and held-out test entries used", result[11].label)
+                self.assertNotIn("input-status-panel", result[8] + result[10])
                 self.assertFalse(result[9].value)
                 self.assertFalse(result[11].value)
                 self.assertIsNone(result[1].value)
@@ -57,8 +58,7 @@ class EvaluationSetupTests(unittest.TestCase):
                 data = self.data.assign(**{column: "Training"})
                 data.to_csv(self.path, index=False)
                 result = app.inspect_training_csv(str(self.path))
-                self.assertIn("2 final descriptor column(s)", result[8])
-                self.assertIn("Set</code> split column is excluded from this count", result[8])
+                self.assertIn("2 final descriptor column(s)", result[9].label)
                 self.assertIn("2 descriptors", result[3])
                 self.assertIn("one name/ID column and one target column", result[3])
                 self.assertIn("one <code>Set</code> split column excluded", result[3])
