@@ -148,7 +148,7 @@ class BrowserCase(unittest.TestCase):
     def upload(self, path, *, configure=False):
         self.page.locator('#dataset-upload input[type="file"]').set_input_files(str(path))
         if configure:
-            expect(self.page.locator("#target-column input")).to_be_enabled(timeout=60_000)
+            expect(self.page.locator("#descriptor-scope-confirmation input")).to_be_visible(timeout=60_000)
             expect(self.page.locator("#target-column input")).to_have_value("")
             expect(self.page.locator("#names-column input")).to_have_value("")
             expect(self.page.locator('#problem-type input:checked')).to_have_count(0)
@@ -157,7 +157,10 @@ class BrowserCase(unittest.TestCase):
 
     def select_dataset_columns(self, *, page=None, problem_type="Regression"):
         page = page or self.page
-        expect(page.locator("#target-column input")).to_be_enabled(timeout=60_000)
+        expect(page.locator("#descriptor-scope-confirmation input")).to_be_visible(timeout=60_000)
+        self.confirm_scope(page=page, include_user_split=False)
+        expect(page.locator("#evaluation-setup")).not_to_have_attribute("aria-disabled", "true")
+        expect(page.locator("#target-column input")).to_be_enabled()
         for component, value in (("names-column", "Name"), ("target-column", "Target_values")):
             page.locator(f"#{component} input").click()
             page.locator(f"#{component}").get_by_role("option", name=value, exact=True).click()
@@ -170,11 +173,12 @@ class BrowserCase(unittest.TestCase):
         expect(self.page.locator("#dataset-status .input-status-panel.info")).to_be_visible(timeout=60_000)
         expect(self.page.locator("#dataset-preview")).to_be_hidden(timeout=60_000)
 
-    def confirm_scope(self):
-        for component_id in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
-            self.page.locator(f'#{component_id} input[type="checkbox"]').check()
-        split = self.page.locator('#user-split-confirmation input[type="checkbox"]')
-        if split.is_visible():
+    def confirm_scope(self, *, page=None, include_user_split=True):
+        page = page or self.page
+        for component_id in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
+            page.locator(f'#{component_id} input[type="checkbox"]').check()
+        split = page.locator('#user-split-confirmation input[type="checkbox"]')
+        if include_user_split and split.is_visible():
             split.check()
 
     def wait_for_results(self):

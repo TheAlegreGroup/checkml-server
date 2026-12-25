@@ -26,3 +26,44 @@ This repository contains the interface for the
 CheckML is a module of [ROBERT](https://github.com/TheAlegreGroup/robert).
 Please submit changes to CheckML's core code, evaluation methods, and protocols
 to the ROBERT repository.
+
+## Terminal and Python use
+
+The current Python distribution is `robert`; installing the updated package
+provides both terminal commands. Activate its environment, then run:
+
+```shell
+robert --help
+checkml --help
+robert --csv_name "training.csv" --names "Name" --y "Target_values"
+checkml --csv_name "final_descriptors.csv" --names "Name" --y "Target_values"
+```
+
+ROBERT trains/selects models; CheckML evaluates a supplied model using its final
+descriptors. CheckML defaults to MVL; add `--model_params "model_params.csv"` for
+another estimator. Running `checkml` without options opens the desktop interface.
+For source installations, run `python -m pip install -e .` in the ROBERT checkout
+to regenerate its commands.
+
+In scripts or Jupyter, use `from robert import RobertModel` to train/predict, or
+`from robert.checkml import checkml` and call
+`checkml(csv_name="final_descriptors.csv", names="Name", y="Target_values")`.
+See the [CLI guide](https://robert.readthedocs.io/en/latest/Install/command_line.html),
+[ROBERT API](https://robert.readthedocs.io/en/latest/API/robert.api.html) and
+[CheckML Python guide](https://robert.readthedocs.io/en/latest/CheckML/checkml_python.html).
+
+## Evaluation reports
+
+After evaluation, **Results → Downloads** provides the PDF, an editable Word
+methods report (`*_methods.docx`) and the results ZIP. The Word file is also
+stored beside its PDF inside the ZIP. It contains recorded evaluation settings,
+protocols, scores, subscores and warnings, with highlighted fields for authors
+to complete the feature-generation, selection/tuning and dataset/report
+availability disclosures. Whenever possible, submit the evaluated CSV and PDF
+with the ESI through the journal's submission portal.
+
+CheckML cannot detect earlier feature-selection or tuning leakage from a final
+descriptor CSV. The third Dataset checks confirmation asks authors to download
+and complete the Word methods report.
+It links to the feature-selection leakage guidance and asks authors to include
+the completed report sections in any resulting publication's Supporting Information.

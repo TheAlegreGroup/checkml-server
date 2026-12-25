@@ -29,6 +29,7 @@ class EvaluationSetupTests(unittest.TestCase):
         return app.validate_training_selection(
             str(self.path), target, names, problem, app.MODEL_SOURCE_DEFAULT,
             confirmed, True, True,
+            confirm_selection_reporting=True,
         )
 
     def test_upload_shows_scope_counts_before_any_selection_and_resets_problem_type(self):
@@ -36,11 +37,13 @@ class EvaluationSetupTests(unittest.TestCase):
             with self.subTest(previous_problem=problem):
                 result = app.inspect_training_csv(str(self.path), problem)
                 self.assertIn("2 final descriptor column(s)", result[9].label)
-                self.assertIn("not the original descriptor library or variables removed during feature selection", result[9].label)
+                self.assertIn("excluding any variables removed during feature selection", result[9].label)
                 self.assertIn("37 datapoints, corresponding to all the training, validation and held-out test entries used (i.e., not only a subset).", result[11].label)
                 self.assertNotIn("input-status-panel", result[8] + result[10])
                 self.assertFalse(result[9].value)
                 self.assertFalse(result[11].value)
+                self.assertEqual(result[16].label, app.LEAKAGE_ACKNOWLEDGEMENT)
+                self.assertFalse(result[16].value)
                 self.assertIsNone(result[1].value)
                 self.assertIsNone(result[2].value)
                 self.assertIsNone(result[13].value)
@@ -64,6 +67,24 @@ class EvaluationSetupTests(unittest.TestCase):
                 self.assertIn("one <code>Set</code> split column excluded", result[3])
                 self.assertIn("5 total columns", result[3])
                 self.assertIn("box to view the first 37 rows", result[3])
+
+    def test_leakage_and_reporting_acknowledgement_is_required_and_resets_per_upload(self):
+        for confirmed in (False, True):
+            _, button = app.validate_training_selection(
+                str(self.path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
+                False, True, True, confirm_selection_reporting=confirmed,
+            )
+            self.assertEqual(button.interactive, confirmed)
+        for controls in (app.inspect_training_csv(str(self.path)), app.reset_training_csv()):
+            self.assertFalse(controls[16].value)
+        with patch.object(app.BACKENDS, "get") as backend, patch.object(app.subprocess, "Popen") as launch:
+            output = list(app.run_evaluate(
+                str(self.path), "Target_values", "Name", "Regression", False, True, True,
+                app.MODEL_SOURCE_DEFAULT, None, None, None, None,
+            ))[-1]
+        self.assertIn("feature-selection/tuning leakage", output[0])
+        backend.assert_not_called()
+        launch.assert_not_called()
 
     def test_partial_setup_stays_neutral_and_cannot_enable_evaluation(self):
         for target, names, problem in ((None, None, None), ("Target_values", None, None),
@@ -113,6 +134,7 @@ class EvaluationSetupTests(unittest.TestCase):
         status, button = app.validate_training_selection(
             str(self.path), "Target_values", "Name", "Classification", app.MODEL_SOURCE_PICKER,
             True, True, True,
+            confirm_selection_reporting=True,
         )
         self.assertIn("input-status-panel fail", status)
         self.assertIn("Each target class needs at least", status)
@@ -139,6 +161,7 @@ class EvaluationSetupTests(unittest.TestCase):
         result = app.validate_training_request(
             "model-error", str(self.path), "Target_values", "Name", "Regression",
             app.MODEL_SOURCE_CSV, False, True, True,
+            confirm_selection_reporting=True,
         )
         self.assertIn("input-status-panel pass", result["status"])
         self.assertIn("Upload the model hyperparameters CSV", result["model_status"])
@@ -173,6 +196,7 @@ class EvaluationSetupTests(unittest.TestCase):
                     status, button = app.validate_training_selection(
                         str(self.path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
                         False, True, True, confirm_user_split=confirmed,
+                        confirm_selection_reporting=True,
                     )
                     self.assertIn("input-status-panel pass", status)
                     self.assertEqual(button.interactive, confirmed)
@@ -189,6 +213,7 @@ class EvaluationSetupTests(unittest.TestCase):
             result = list(app.run_evaluate(
                 str(self.path), "Target_values", "Name", "Regression", False, True, True,
                 app.MODEL_SOURCE_DEFAULT, None, None, None, None,
+                confirm_selection_reporting=True,
             ))[-1]
         self.assertIn("Confirm that the Set column", result[0])
         backend.assert_not_called()
@@ -199,6 +224,7 @@ class EvaluationSetupTests(unittest.TestCase):
             result = list(app.run_evaluate(
                 str(self.path), "Target_values", "Name", "Regression", False, True, True,
                 app.MODEL_SOURCE_DEFAULT, None, None, None, None, confirm_user_split=True,
+                confirm_selection_reporting=True,
             ))[-1]
         self.assertIn("must mark at least two rows as Test", result[0])
         launch.assert_not_called()

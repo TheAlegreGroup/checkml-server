@@ -53,6 +53,12 @@ restart it, and refresh the browser to preview edits before committing.
 
 ### Evaluation CPU budget
 
+The user-facing terminal commands are `robert` and `checkml`, installed by the
+ROBERT package. This server starts each published backend through its selected
+Python interpreter and capture wrapper so that evaluations retain the requested
+version and work with older releases. Keep that interpreter selection when
+changing CLI documentation or adding backend versions.
+
 Each public evaluation uses **one ML worker**, independently of the queue's
 concurrent-request limit. The launcher and capture runner enforce
 `ROBERT_MAX_ML_WORKERS=1`, replacing any inherited value. On backend releases
@@ -156,6 +162,12 @@ renders results. Shared responsibilities already live in smaller modules:
 - `job_control.py`, `evaluation_state.py` and `result_provenance.py`: session-owned
   cancellation, input revisions and evaluation metadata.
 - `preview_assets.py`: lazy PDF previews with access and expiry checks.
+- `methods_report.py`: compatibility copy of ROBERT's
+  `robert/_internal/checkml_methods.py`, used to create Word methods for published
+  backends that do not yet emit them. Keep these sources synchronized. Preserve
+  native backend DOCX files when present, and copy scores from captured backend
+  output rather than recalculating them. Upstream feature-selection history must
+  remain an author-completed disclosure unless matching provenance is available.
 - `ui_assets.py`: the stylesheet and registered browser callbacks.
 
 Keep changes with the module that owns the behavior. Before removing a helper,

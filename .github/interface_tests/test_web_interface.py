@@ -542,6 +542,7 @@ class InterfaceTests(BrowserCase):
 
     def test_locked_steps_explain_upload_and_each_missing_confirmation(self):
         setup = self.page.locator("#evaluation-setup")
+        setup_notice = setup.locator(":scope > .step-lock-guidance")
         model = self.page.locator("#model-configuration")
         model_notice = model.locator(":scope > .step-lock-guidance")
         for card in (setup, model):
@@ -570,12 +571,12 @@ class InterfaceTests(BrowserCase):
 
         valid = self.artifacts / "valid.csv"
         dataset(valid)
-        self.upload(valid, configure=True)
-        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
-        expect(setup).not_to_have_attribute("aria-disabled", "true")
-        expect(setup.locator(":scope > .step-lock-guidance")).to_be_hidden()
-        expect(setup).not_to_have_attribute("title")
-        expect(model_notice).to_contain_text("the final model descriptors and the complete dataset")
+        self.upload(valid)
+        expect(self.page.locator("#descriptor-scope-confirmation input")).to_be_visible(timeout=60_000)
+        expect(self.page.locator("#target-column input")).to_be_disabled()
+        expect(setup).to_have_attribute("aria-disabled", "true")
+        expect(setup_notice).to_contain_text("the final model descriptors, the complete dataset and the Word report")
+        self.assertTrue(self.page.locator("#target-column input").evaluate("e => Boolean(e.closest('[inert]'))"))
         descriptor = self.page.locator('#descriptor-scope-confirmation input[type="checkbox"]')
         entries = self.page.locator('#datapoint-scope-confirmation input[type="checkbox"]')
         descriptor.check()
@@ -583,11 +584,34 @@ class InterfaceTests(BrowserCase):
         expect(model_notice).not_to_contain_text("final model descriptors")
         expect(model).to_have_attribute("title", re.compile("complete dataset"))
         entries.check()
+        expect(model).to_have_attribute("aria-disabled", "true")
+        expect(model_notice).to_contain_text("the Word report")
+        self.page.locator('#selection-reporting-confirmation input[type="checkbox"]').check()
+        expect(setup).not_to_have_attribute("aria-disabled", "true")
+        expect(setup_notice).to_be_hidden()
+        expect(model_notice).to_contain_text("Select Target column, Name / ID column and Problem type")
+        self.select_dataset_columns()
+        expect(self.page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
         expect(model).not_to_have_attribute("aria-disabled", "true")
         expect(model_notice).to_be_hidden()
         expect(model).not_to_have_attribute("title")
         self.assertFalse(self.page.locator("#model-source input").evaluate("e => Boolean(e.closest('[inert]'))"))
         expect(self.page.locator("#run-button")).to_be_enabled()
+        for component, explanation in (
+            ("descriptor-scope-confirmation", "the final model descriptors"),
+            ("datapoint-scope-confirmation", "the complete dataset"),
+            ("selection-reporting-confirmation", "the Word report"),
+        ):
+            checkbox = self.page.locator(f'#{component} input')
+            checkbox.uncheck()
+            expect(setup).to_have_attribute("aria-disabled", "true")
+            expect(setup_notice).to_contain_text(explanation)
+            expect(setup_notice).to_contain_text("to unlock evaluation setup")
+            expect(self.page.locator("#run-button")).to_be_disabled()
+            checkbox.check()
+            expect(setup).not_to_have_attribute("aria-disabled", "true")
+            expect(setup_notice).to_be_hidden()
+            expect(self.page.locator("#run-button")).to_be_enabled()
         descriptor.uncheck()
         expect(model_notice).to_contain_text("for the final model descriptors")
         expect(model).to_have_attribute("aria-disabled", "true")
@@ -641,13 +665,15 @@ class InterfaceTests(BrowserCase):
             else:
                 route.continue_()
 
-        ids = ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "problem-type-confirmation")
+        ids = ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation", "problem-type-confirmation")
         checks = [self.page.locator(f'#{component} input[type="checkbox"]') for component in ids]
         for width in (1440, 390):
             with self.subTest(width=width):
                 self.page.set_viewport_size({"width": width, "height": 1100})
                 self.upload(source, configure=True)
                 expect(self.page.locator("#problem-type-warning .problem-type-needed")).to_be_visible(timeout=60_000)
+                for checkbox in checks[:3]:
+                    checkbox.uncheck()
                 for checkbox in checks:
                     expect(checkbox).to_be_visible()
                     expect(checkbox).not_to_be_checked()
@@ -691,7 +717,8 @@ class InterfaceTests(BrowserCase):
         source = self.artifacts / "database.csv"
         dataset(source, rows=120)
         self.upload(source)
-        expect(self.page.locator("#target-column input")).to_be_enabled(timeout=60_000)
+        expect(self.page.locator("#descriptor-scope-confirmation input")).to_be_visible(timeout=60_000)
+        expect(self.page.locator("#target-column input")).to_be_disabled()
         for column in ("target-column", "names-column"):
             expect(self.page.locator(f"#{column} input")).to_have_value("")
         expect(self.page.locator('#problem-type input:checked')).to_have_count(0)
@@ -699,7 +726,7 @@ class InterfaceTests(BrowserCase):
         expect(self.page.locator("#datapoint-scope-warning")).to_be_hidden()
         expect(self.page.locator("#descriptor-scope-confirmation strong")).to_have_text("2 final descriptor column(s)")
         expect(self.page.locator("#descriptor-scope-confirmation")).to_contain_text(
-            "corresponding exactly to those used by the fitted model (i.e., not the original descriptor library or variables removed during feature selection)."
+            "corresponding exactly to those used by the fitted model (i.e., excluding any variables removed during feature selection)."
         )
         expect(self.page.locator("#datapoint-scope-confirmation")).to_contain_text(
             "I confirm that this CSV contains 120 datapoints, corresponding to all the training, validation and held-out test entries used (i.e., not only a subset)."
@@ -707,6 +734,24 @@ class InterfaceTests(BrowserCase):
         expect(self.page.locator("#datapoint-scope-confirmation strong")).to_have_text("120 datapoints")
         expect(self.page.locator('#descriptor-scope-confirmation input')).to_be_visible()
         expect(self.page.locator('#datapoint-scope-confirmation input')).to_be_visible()
+        expect(self.page.locator('#selection-reporting-confirmation input')).to_have_accessible_name(
+            "After the evaluation, I will complete the Word report (Results → Downloads) and "
+            "include its sections in any publication's Supporting Information (more information here)."
+        )
+        reporting_instruction = self.page.locator('#selection-reporting-confirmation strong')
+        bold_phrases = ["Word report", "include its sections in any publication's Supporting Information"]
+        expect(reporting_instruction).to_have_text(bold_phrases)
+        leakage_url = "https://robert.readthedocs.io/en/latest/CheckML/checkml_data_leakage.html"
+        guidance = self.page.locator('#selection-reporting-confirmation').get_by_role('link', name='more information here', exact=True)
+        expect(guidance).to_have_attribute('href', leakage_url)
+        expect(guidance).to_have_attribute('target', '_blank')
+        self.context.route(leakage_url, lambda route: route.fulfill(
+            status=200, content_type='text/html', body='<title>Feature selection and data leakage</title>'))
+        with self.page.expect_popup() as opened:
+            guidance.click()
+        expect(opened.value).to_have_url(leakage_url)
+        opened.value.close()
+        expect(self.page.locator('#selection-reporting-confirmation input')).not_to_be_checked()
         expect(self.page.locator("#setup-status")).to_contain_text("target values column, name column and problem type")
         model = self.page.locator("#model-configuration")
         model_notice = model.locator(":scope > .step-lock-guidance")
@@ -714,10 +759,12 @@ class InterfaceTests(BrowserCase):
         expect(self.page.locator("#dataset-status")).to_contain_text("Click the Dataset preview box to view the first 100 rows")
         expect(self.page.locator(".input-status-panel.fail")).to_have_count(0)
         expect(model).to_have_attribute("aria-disabled", "true")
-        expect(model_notice).to_contain_text("Select Target column, Name / ID column and Problem type in step 2")
+        expect(model_notice).to_contain_text("tick the confirmation boxes")
         expect(self.page.locator("#smiles-column")).to_have_count(0)
-        expect(model).to_have_attribute("title", re.compile("Select Target column, Name / ID column and Problem type"))
+        expect(model).to_have_attribute("title", re.compile("the Word report"))
         expect(self.page.locator("#run-button")).to_be_disabled()
+        self.confirm_scope()
+        expect(model_notice).to_contain_text("Select Target column, Name / ID column and Problem type in step 2")
         self.select("target-column", "Target_values")
         expect(model_notice).to_contain_text("Select Name / ID column and Problem type in step 2")
         expect(self.page.locator("#dataset-status .input-status-panel")).to_contain_text("CSV loaded")
@@ -730,14 +777,20 @@ class InterfaceTests(BrowserCase):
         expect(self.page.locator("#dataset-status .input-status-panel.pass")).to_contain_text("2 descriptors")
         expect(self.page.locator("#target-column input")).to_have_value("Target_values")
         expect(self.page.locator("#names-column input")).to_have_value("Name")
-        expect(model_notice).to_contain_text("the final model descriptors and the complete dataset")
+        expect(model_notice).to_be_hidden()
         preview = self.page.locator("#dataset-preview > .label-wrap")
         expect(preview).to_be_visible(timeout=60_000)
         expect(preview.get_by_text("Dataset preview", exact=True)).to_be_visible()
         expect(self.page.locator("#target-distribution")).to_have_count(0)
         self.assertNotIn("open", preview.get_attribute("class"))
+        self.page.locator('#descriptor-scope-confirmation input').uncheck()
         expect(self.page.locator("#run-button")).to_be_disabled()
         self.confirm_scope()
+        expect(self.page.locator("#run-button")).to_be_enabled()
+        self.page.locator('#selection-reporting-confirmation input').uncheck()
+        expect(self.page.locator("#run-button")).to_be_disabled()
+        reporting_instruction.first.click()
+        expect(self.page.locator('#selection-reporting-confirmation input')).to_be_checked()
         expect(self.page.locator("#run-button")).to_be_enabled()
         self.page.locator('#descriptor-scope-confirmation input[type="checkbox"]').uncheck()
         expect(self.page.locator("#run-button")).to_be_disabled()
@@ -753,10 +806,13 @@ class InterfaceTests(BrowserCase):
         for record in records:
             record.update({f"x{index}": index * .1 for index in range(3, 11)})
         write_csv(source, records)
-        self.upload(source, configure=True)
+        self.upload(source)
         expect(self.page.locator("#descriptor-scope-confirmation strong")).to_have_text("10 final descriptor column(s)")
+        expect(guidance).to_have_count(1)
+        expect(guidance).to_have_attribute('href', leakage_url)
+        expect(reporting_instruction).to_have_text(bold_phrases)
         expect(self.page.locator("#descriptor-scope-confirmation input")).to_have_accessible_name(
-            "I confirm that this CSV contains 10 final descriptor column(s) corresponding exactly to those used by the fitted model (i.e., not the original descriptor library or variables removed during feature selection)."
+            "I confirm that this CSV contains 10 final descriptor column(s) corresponding exactly to those used by the fitted model (i.e., excluding any variables removed during feature selection)."
         )
         expect(self.page.locator("#datapoint-scope-confirmation strong")).to_have_text("37 datapoints")
         expect(self.page.locator("#datapoint-scope-confirmation input")).to_have_accessible_name(
@@ -765,7 +821,7 @@ class InterfaceTests(BrowserCase):
         expect(preview).to_be_visible(timeout=60_000)
         expect(preview).not_to_have_class(re.compile(r"\bopen\b"))
         expect(self.page.locator("#run-button")).to_be_disabled()
-        for component_id in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+        for component_id in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
             expect(self.page.locator(f'#{component_id} input[type="checkbox"]')).not_to_be_checked()
 
     def test_user_defined_splits_require_confirmation_and_test_rows(self):
@@ -777,7 +833,7 @@ class InterfaceTests(BrowserCase):
         expect(confirmation).to_be_visible(timeout=60_000)
         expect(confirmation).not_to_be_checked()
         expect(self.page.locator('#user-split-warning')).to_contain_text("No CheckML scores will be provided")
-        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
             self.page.locator(f'#{component} input').check()
         expect(self.page.locator('#run-button')).to_be_disabled()
         expect(self.page.locator('#model-configuration > .step-lock-guidance')).to_contain_text("user-defined")
@@ -814,14 +870,14 @@ class InterfaceTests(BrowserCase):
         expect(self.page.locator('#run-button')).to_be_enabled()
         self.select("target-column", "x1")
         expect(self.page.locator('#evaluation-setup .input-status-panel.pass')).to_be_visible()
-        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
             expect(self.page.locator(f'#{component} input')).to_be_checked()
         self.clear()
         self.upload(source)
         expect(self.page.locator('#target-column input')).to_have_value("")
         expect(self.page.locator('#names-column input')).to_have_value("")
         expect(self.page.locator('#problem-type input:checked')).to_have_count(0)
-        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
             expect(self.page.locator(f'#{component} input')).not_to_be_checked()
 
     def test_problem_type_warnings_and_failures_stay_in_step_two(self):
@@ -849,7 +905,7 @@ class InterfaceTests(BrowserCase):
         expect(setup.locator(".input-status-panel.fail")).to_contain_text("Each target class needs at least")
         expect(setup.locator(".problem-type-needed")).to_contain_text("36 distinct values across 37 datapoints")
         expect(dataset_card.locator(".problem-type-needed, .input-status-panel.fail")).to_have_count(0)
-        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
             expect(self.page.locator(f'#{component} input')).to_be_visible()
         self.page.locator("#problem-type").get_by_role("radio", name="Regression", exact=True).check()
         expect(setup.locator(".input-status-panel.pass")).to_be_visible()
@@ -1088,12 +1144,20 @@ class EvaluationTests(BrowserCase):
             expect(self.page.get_by_role("tab", name=removed_tab, exact=True)).to_have_count(0)
         self.page.get_by_role("tab", name="Downloads", exact=True).click()
         pdf = self.page.locator('#downloads-tab a[href*=".pdf"]').first
+        methods = self.page.locator('#downloads-tab a[href*=".docx"]').first
         archive = self.page.locator('#downloads-tab a[href*=".zip"]').first
         expect(pdf).to_be_visible()
+        expect(methods).to_be_visible()
         expect(archive).to_be_visible()
         pdf_response = self.page.request.get(pdf.get_attribute("href"))
+        methods_response = self.page.request.get(methods.get_attribute("href"))
         zip_response = self.page.request.get(archive.get_attribute("href"))
         self.assertEqual(pdf_response.status, 200)
+        self.assertEqual(methods_response.status, 200)
+        from docx import Document
+        word = Document(io.BytesIO(methods_response.body()))
+        self.assertTrue(any("[COMPLETE:" in paragraph.text for paragraph in word.paragraphs))
+        (self.artifacts / "CheckML_methods.docx").write_bytes(methods_response.body())
         self.assertEqual(zip_response.status, 200)
         (self.artifacts / "CheckML_report.pdf").write_bytes(pdf_response.body())
         (self.artifacts / "CheckML_results.zip").write_bytes(zip_response.body())
@@ -1110,6 +1174,8 @@ class EvaluationTests(BrowserCase):
             self.assertIsNone(bundle.testzip())
             pdf_members = [name for name in bundle.namelist() if name.lower().endswith(".pdf")]
             self.assertTrue(pdf_members, "Evaluation ZIP contains no PDF report")
+            for member in pdf_members:
+                self.assertIn(Path(member).with_suffix('').as_posix() + '_methods.docx', bundle.namelist())
             for member in pdf_members:
                 with pymupdf.open(stream=bundle.read(member), filetype="pdf") as report:
                     self.assertGreater(len(report), 0)

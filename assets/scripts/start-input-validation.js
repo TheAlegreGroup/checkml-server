@@ -5,12 +5,12 @@
     if (window.__checkmlValidationSelection === signature) return [skip, skip, skip, skip];
     window.__checkmlValidationSelection = signature;
     const [csv, target, names, type, source, typeConfirmed,
-        descriptorsConfirmed, entriesConfirmed, paramsFile, estimator, parameters, version, catalogKey, userSplitConfirmed] = selection;
+        descriptorsConfirmed, entriesConfirmed, paramsFile, estimator, parameters, version, catalogKey, userSplitConfirmed, selectionReportingConfirmed] = selection;
     const inputsSignature = JSON.stringify([csv, target, names, type]);
     const inputsChanged = window.__checkmlValidationInputs !== inputsSignature;
     window.__checkmlValidationInputs = inputsSignature;
     const snapshot = [target, names, type, source, typeConfirmed,
-        descriptorsConfirmed, entriesConfirmed, estimator, parameters, version, catalogKey, userSplitConfirmed];
+        descriptorsConfirmed, entriesConfirmed, estimator, parameters, version, catalogKey, userSplitConfirmed, selectionReportingConfirmed];
     window.__checkmlValidationRevision = (window.__checkmlValidationRevision || 0) + 1;
     const request = String(window.__checkmlValidationRevision);
     const checking = '<div class="input-status-panel info" role="status">'

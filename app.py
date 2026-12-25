@@ -27,6 +27,7 @@ from backend_versions import BackendManager, version_key  # noqa: E402
 from job_control import EvaluationCancelled, EvaluationJobs
 from evaluation_state import EvaluationResultsState
 from result_provenance import EvaluationProvenance
+from methods_report import LEAKAGE_ACKNOWLEDGEMENT, load_evaluation_artifacts, write_methods_report
 from estimator_runtime import EstimatorRuntimes
 from ui_assets import CSS, SCRIPTS
 from warning_guidance import guidance_html
@@ -421,6 +422,7 @@ def _summarize_report(owner, pred_type, data_score, suffix):
     summary = {
         "pred_type": str(pred_type),
         "score_available": bool(get("score_available", True)),
+        "score_protocol_available": bool(get("score_protocol_available", get("score_available", True))),
         "unavailable_reason": get("score_unavailable_reason"),
         "cv_type": get("cv_type"),
         "n_test": get("n_test"),
@@ -428,8 +430,18 @@ def _summarize_report(owner, pred_type, data_score, suffix):
         "boundary_score": _json_number(get("extrap_score")) if str(pred_type) == "reg" else None,
         "model": str(getattr(owner, "report_model_name", "") or ""),
     }
-    # items 1-6 of Section B (Interpolation); item 1 is a penalty (-8/-6 to 0)
     diff_key = "diff_scaled_rmse_score" if str(pred_type) == "reg" else "diff_mcc_score"
+    summary["subscores"] = {key: _json_number(get(source)) for key, source in {
+        "flawed": "flawed_mod_score", "cv": "cv_score_combined", "test": "test_score_combined",
+        "train_val_gap": "train_val_gap_score", "cv_vs_test": diff_key, "stability": "cv_sd_score",
+        "high_prediction": "sorted_cv_high_score", "high_spearman": "spearman_score_high",
+        "high_degradation": "degradation_score_high", "low_prediction": "sorted_cv_low_score",
+        "low_spearman": "spearman_score_low", "low_degradation": "degradation_score_low",
+        "leverage": "applicability_domain_score",
+    }.items()}
+    summary["raw"] = {key: _json_number(get(key)) for key in (
+        "scaled_rmse_cv", "scaled_rmse_test", "r2_cv", "r2_test", "mcc_cv", "mcc_test")}
+    # items 1-6 of Section B (Interpolation); item 1 is a penalty (-8/-6 to 0)
     summary["interpolation_subscores"] = [
         {"key": "flawed", "label": "1. Model vs flawed models", "maximum": 0,
          "minimum": -8 if str(pred_type) == "reg" else -6, "penalty": True,
@@ -935,6 +947,13 @@ def _set_column(dataframe: pd.DataFrame) -> str | None:
     return next((str(column) for column in dataframe.columns if str(column).strip().casefold() == "set"), None)
 
 
+def _selection_reporting_checkbox() -> gr.Checkbox:
+    return gr.Checkbox(
+        value=False, visible=True, interactive=True, label=LEAKAGE_ACKNOWLEDGEMENT,
+        elem_id="selection-reporting-confirmation", elem_classes="dataset-check-confirmation",
+    )
+
+
 def _user_split_controls(dataframe: pd.DataFrame | None = None) -> tuple[str, gr.Checkbox]:
     has_user_split = dataframe is not None and _set_column(dataframe) is not None
     checkbox = gr.Checkbox(
@@ -979,8 +998,8 @@ def _dataset_scope_controls(
             visible=True,
             label=(
                 f"I confirm that this CSV contains {descriptor_count:,} final descriptor column(s) "
-                "corresponding exactly to those used by the fitted model (i.e., not the original "
-                "descriptor library or variables removed during feature selection)."
+                "corresponding exactly to those used by the fitted model "
+                "(i.e., excluding any variables removed during feature selection)."
             ),
             elem_id="descriptor-scope-confirmation",
             elem_classes="dataset-check-confirmation",
@@ -1107,6 +1126,7 @@ def _validate_training_selection(
     *,
     dataframe: pd.DataFrame | None = None,
     confirm_user_split: bool = False,
+    confirm_selection_reporting: bool = False,
 ) -> tuple[str, gr.Button, str]:
     """Re-check data whenever the user changes its column interpretation."""
     if not csv_path:
@@ -1177,6 +1197,7 @@ def _validate_training_selection(
         "" if type_warning and not confirm_problem_type else status,
         gr.Button(interactive=bool(
             valid and not model_status and confirm_descriptor_count and confirm_datapoint_count
+            and confirm_selection_reporting
             and (_set_column(dataframe) is None or confirm_user_split)
             and (confirm_problem_type or not type_warning)
         )),
@@ -1190,9 +1211,14 @@ def validate_training_selection(*selection, **options) -> tuple[str, gr.Button]:
     return model_status or status, button
 
 
-def validate_training_request(request: str, *selection, confirm_user_split: bool = False) -> dict:
+def validate_training_request(
+    request: str, *selection, confirm_user_split: bool = False, confirm_selection_reporting: bool = False,
+) -> dict:
     """Return a tagged result; never publish an asynchronous check directly."""
-    status, button, model_status = _validate_training_selection(*selection, confirm_user_split=confirm_user_split)
+    status, button, model_status = _validate_training_selection(
+        *selection, confirm_user_split=confirm_user_split,
+        confirm_selection_reporting=confirm_selection_reporting,
+    )
     return {
         "request": request,
         "status": status if isinstance(status, str) else None,
@@ -1211,6 +1237,9 @@ def validate_training_snapshot(
     and sklearn, so an old request during a clear cannot raise a Gradio error.
     """
     confirm_user_split = False
+    confirm_selection_reporting = False
+    if len(selection) == 13:
+        *selection, confirm_selection_reporting = selection
     if len(selection) == 12:
         *selection, confirm_user_split = selection
     catalog_issue = None
@@ -1228,6 +1257,7 @@ def validate_training_snapshot(
     result = validate_training_request(
         request, csv_path, *controls, model_params_csv, estimator, table, version,
         confirm_user_split=confirm_user_split,
+        confirm_selection_reporting=confirm_selection_reporting,
     )
     if catalog_issue:
         result.update(valid=False, model_status=_input_check_panel(
@@ -1253,6 +1283,7 @@ def _unloaded_dataset_controls(
         _setup_selection_status(),
         gr.Radio(value=None),
         *_user_split_controls(),
+        _selection_reporting_checkbox(),
     )
 
 
@@ -1333,6 +1364,7 @@ def inspect_training_csv(
         _setup_selection_status(),
         gr.Radio(value=None),
         *_user_split_controls(dataframe),
+        _selection_reporting_checkbox(),
     )
 
 
@@ -1440,6 +1472,35 @@ def _collect_reports(run_directory: Path) -> list[Path]:
             path.as_posix().lower(),
         ),
     )
+
+
+def _prepare_methods_reports(run_directory: Path, reports: list[Path], provenance: dict, report_data: dict) -> list[Path]:
+    """Supply Word methods for older published backends as well as native output."""
+    metadata, parameters = load_evaluation_artifacts(run_directory, metadata=provenance)
+    paths = []
+    for pdf in reports:
+        destination = pdf.with_name(pdf.stem + "_methods.docx")
+        if not destination.exists():
+            data = _report_data_for(pdf, report_data)
+            score_protocol_available = data.get("score_protocol_available", data.get("score_available", False))
+            severe, moderate = _report_warnings(
+                _parse_report_diagnostic(pdf), _captured_warning_summary(run_directory),
+            )
+            result = {
+                "model_type": data.get("pred_type", parameters.get("type")),
+                "model": data.get("model", parameters.get("model")),
+                "score_interpolation": data.get("interpolation_score") if score_protocol_available else None,
+                "score_boundary": data.get("boundary_score") if score_protocol_available else None,
+                "score_unavailable_reason": data.get("unavailable_reason"),
+                "subscores": data.get("subscores", {}), "raw": data.get("raw", {}),
+                "cv_test": [{"check": row.get("label"), "status": row.get("status", "N/A"),
+                             "value": row.get("value")}
+                            for row in data.get("cv_test_diagnostic", {}).get("rows", [])],
+                "warnings": {"severe": severe, "moderate": moderate},
+            }
+            write_methods_report(pdf, result=result, metadata=metadata, parameters=parameters)
+        paths.append(destination)
+    return paths
 
 
 _SCORE_COMPONENT = re.compile(
@@ -2700,6 +2761,7 @@ def _evaluate_model(
     request: gr.Request = None,
     *,
     confirm_user_split: bool = False,
+    confirm_selection_reporting: bool = False,
 ) -> Generator[tuple[object, ...], None, None]:
     """Evaluate one existing model with ROBERT's dedicated CHECKML module."""
     process: subprocess.Popen[str] | None = None
@@ -2752,6 +2814,11 @@ def _evaluate_model(
             raise ValueError(
                 "Confirm both the final descriptor count and the complete dataset "
                 "scope before running CheckML."
+            )
+        if not confirm_selection_reporting:
+            raise ValueError(
+                "Acknowledge the feature-selection/tuning leakage limitation and agree to "
+                "download and complete the Word methods report before running CheckML."
             )
         if model_source not in MODEL_SOURCE_CHOICES:
             raise ValueError("Select a valid model source.")
@@ -3058,10 +3125,17 @@ def _evaluate_model(
         live_process_state = "finalizing"
         _write_live_status(log_path, live_process_state)
         reports = _collect_reports(run_directory)
+        captured_report_data = _captured_report_data(run_directory)
+        methods = _prepare_methods_reports(
+            run_directory, reports,
+            {**provenance.to_dict(), "names_column": names, "descriptors": descriptor_columns},
+            captured_report_data,
+        )
         report_paths: list[str] = []
+        methods_paths: list[str] = []
         if reports:
             public_report_directory = REPORT_ROOT / run_directory.name
-            for source_report in reports:
+            for source_report, source_methods in zip(reports, methods):
                 relative_path = source_report.relative_to(run_directory)
                 public_name = re.sub(
                     "robert", "CheckML", relative_path.name, flags=re.IGNORECASE
@@ -3074,6 +3148,9 @@ def _evaluate_model(
                 public_report.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(source_report, public_report)
                 report_paths.append(str(public_report))
+                public_methods = public_report.with_name(public_report.stem + "_methods.docx")
+                shutil.copy2(source_methods, public_methods)
+                methods_paths.append(str(public_methods))
         job.check_cancelled()
         result_store = {"_report_paths": report_paths}
         captured_warnings = _captured_warning_summary(run_directory)
@@ -3104,7 +3181,10 @@ def _evaluate_model(
             )
             destination = "diagnosis"
             notice_style = ""
-            notice_text = "Review the diagnosis below, or open PDF report or Downloads."
+            notice_text = (
+                "Review the diagnosis and PDF report. In Downloads, download the Word methods "
+                "report and complete its feature-selection disclosure before reporting scores."
+            )
         else:
             status = (
                 "⚠️ **Evaluation incomplete: PDF report missing.** "
@@ -3132,7 +3212,7 @@ def _evaluate_model(
                 version_text=version_text,
             ),
             visible_log,
-            report_paths or None,
+            (report_paths + methods_paths) or None,
             archive_path,
             "<p>Open the PDF report tab to load its preview.</p>" if report_paths else "<p>No PDF report was generated.</p>",
             result_store,
@@ -3241,6 +3321,7 @@ def run_evaluate(
     request: gr.Request = None,
     result_state: EvaluationResultsState | None = None,
     confirm_user_split: bool = False,
+    confirm_selection_reporting: bool = False,
 ) -> Generator[tuple[object, ...], None, None]:
     """Publish results only for this session's current evaluation inputs."""
     view = result_state if result_state is not None else EvaluationResultsState()
@@ -3251,6 +3332,7 @@ def run_evaluate(
         model_source, sklearn_model, model_parameter_table, model_params_csv,
         model_file, checkml_version, request=request,
         confirm_user_split=confirm_user_split,
+        confirm_selection_reporting=confirm_selection_reporting,
     )
     try:
         # Clear an earlier successful evaluation before validation, version
@@ -3425,6 +3507,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             elem_id="datapoint-scope-confirmation",
                             elem_classes="dataset-check-confirmation",
                         )
+                        confirm_selection_reporting = _selection_reporting_checkbox()
                         user_split_warning = gr.HTML("", container=False, elem_id="user-split-warning")
                         _, confirm_user_split = _user_split_controls()
                     with gr.Accordion(
@@ -3449,7 +3532,8 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true" focusable="false">'
                         '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></svg>'
                         '<span><strong>Locked.</strong> <span id="evaluation-setup-lock-message">'
-                        'Upload a valid CSV in step 1 · Dataset to unlock evaluation setup.'
+                        'Upload a valid CSV in step 1 · Dataset, then tick all three confirmation boxes '
+                        'under Dataset checks to unlock evaluation setup.'
                         '</span></span></div>',
                         container=False, elem_classes="step-lock-guidance",
                     )
@@ -3624,7 +3708,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                 with gr.Tab("Downloads", elem_id="downloads-tab"):
                     with gr.Row():
                         report_file = gr.File(
-                            label="CheckML report(s) (PDF)",
+                            label="CheckML reports (PDF and Word methods .docx)",
                             file_count="multiple",
                             interactive=False,
                         )
@@ -3683,6 +3767,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         problem_type,
         user_split_warning,
         confirm_user_split,
+        confirm_selection_reporting,
     ]
     upload_event = training_file.upload(
         fn=inspect_training_csv,
@@ -3729,6 +3814,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         checkml_version,
         model_catalog_key,
         confirm_user_split,
+        confirm_selection_reporting,
     ]
     gr.on(
         triggers=[target_column.input, names_column.input, problem_type.input],
@@ -3822,6 +3908,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             checkml_version,
             evaluation_state,
             confirm_user_split,
+            confirm_selection_reporting,
         ],
         outputs=evaluation_outputs,
         concurrency_limit=MAX_CONCURRENT_JOBS,

@@ -316,18 +316,19 @@ class CancellationBrowserTests(BrowserCase):
 
     def configure_evaluation(self, page, source):
         page.locator('#dataset-upload input[type="file"]').set_input_files(str(source))
-        self.select_dataset_columns(page=page)
-        expect(page.locator('#setup-status .input-status-panel.pass')).to_be_visible(timeout=60_000)
+        expect(page.locator("#descriptor-scope-confirmation input")).to_be_visible(timeout=60_000)
         config = page.request.get(os.environ['CHECKML_TEST_BASE_URL'] + '/config').json()
         request_id = next(c['id'] for c in config['components'] if c['props'].get('elem_id') == 'input-validation-request')
         callback_id = next(d['id'] for d in config['dependencies'] if [request_id, 'change'] in d['targets'])
-        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+        for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
             # Wait for each validation response, so this Stop test does not race
             # two unrelated confirmation callbacks while other workers run.
             with page.expect_response(lambda response: response.request.method == 'POST'
                                       and urlsplit(response.url).path.endswith('/run/predict')
                                       and response.request.post_data_json.get('fn_index') == callback_id):
                 page.locator(f'#{component} input[type="checkbox"]').check()
+        self.select_dataset_columns(page=page)
+        expect(page.locator('#setup-status .input-status-panel.pass')).to_be_visible(timeout=60_000)
         expect(page.locator('#run-button')).to_be_enabled()
 
     def assert_workers_stopped(self, pids):

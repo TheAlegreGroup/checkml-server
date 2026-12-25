@@ -148,7 +148,7 @@ class AccessibilityBrowserTests(BrowserCase):
                 page.locator('#dataset-upload input[type="file"]').set_input_files(str(source))
                 self.select_dataset_columns(page=page)
                 expect(page.locator("#setup-status .input-status-panel.pass")).to_be_visible(timeout=60_000)
-                for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation"):
+                for component in ("descriptor-scope-confirmation", "datapoint-scope-confirmation", "selection-reporting-confirmation"):
                     page.locator(f'#{component} input[type="checkbox"]').check()
                 expect(page.locator("#run-button")).to_be_enabled()
                 for component in ("dataset-requirements", "evaluation-protocol", "model-input-help"):

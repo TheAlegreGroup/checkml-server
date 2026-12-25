@@ -672,6 +672,14 @@
     box-shadow: 0 2px 7px rgba(245, 158, 11, .18);
     color: var(--body-text-color) !important;
 }
+#descriptor-scope-confirmation {
+    /* Match the heading-to-box gap to the gap between confirmation boxes. */
+    margin-top: .25rem !important;
+}
+#selection-reporting-confirmation {
+    /* Adjacent checkboxes share a form without the column's .65rem gap. */
+    margin-top: .2rem !important;
+}
 .dataset-check-confirmation label,
 .dataset-check-confirmation span,
 .dataset-check-confirmation p {
@@ -680,6 +688,11 @@
     opacity: 1 !important;
 }
 .dataset-check-confirmation strong { font-weight: 700 !important; }
+.dataset-check-confirmation a {
+    color: var(--checkml-blue) !important;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
 #descriptor-scope-warning,
 #datapoint-scope-warning { display: none !important; }
 .form:has(> .dataset-check-confirmation) {
@@ -748,7 +761,7 @@
     appearance: none !important;
     -webkit-appearance: none !important;
     background: #fff !important;
-    border: 2px solid #94a3b8 !important;
+    border: 2px solid var(--checkbox-label-border-color) !important;
     border-radius: 50% !important;
     width: 1rem !important;
     height: 1rem !important;
@@ -762,7 +775,10 @@
 #problem-type-confirmation { display: none !important; }
 #descriptor-scope-confirmation,
 #datapoint-scope-confirmation,
+#selection-reporting-confirmation,
 #user-split-confirmation { display: none !important; }
+.dataset-checks-card:has(.descriptor-scope-needed)
+#selection-reporting-confirmation { display: block !important; }
 .dataset-checks-card:has(.descriptor-scope-needed)
 #descriptor-scope-confirmation { display: block !important; }
 .dataset-checks-card:has(.datapoint-scope-needed)

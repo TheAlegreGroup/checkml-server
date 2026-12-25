@@ -93,7 +93,8 @@ class EvaluationCancellationTests(unittest.TestCase):
     def run_job(self, result_state=None):
         generator = app.run_evaluate(str(self.source), "Target_values", "Name", "Regression", False,
                                 True, True, app.MODEL_SOURCE_DEFAULT, None, None, None, None,
-                                "2.2.3", request=self.request, result_state=result_state)
+                                "2.2.3", request=self.request, result_state=result_state,
+                                confirm_selection_reporting=True)
         cleared = next(generator)
         self.assertIn("Checking evaluation inputs", cleared[0])
         self.assertIsNone(cleared[3])

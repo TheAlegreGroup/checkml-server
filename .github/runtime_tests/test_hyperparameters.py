@@ -3,6 +3,7 @@
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import json
 import sys
 import tempfile
 import unittest
@@ -92,7 +93,7 @@ class HyperparameterTests(unittest.TestCase):
         args = [str(self.data), "y", "Name", "Regression", app.MODEL_SOURCE_PICKER,
                 True, True, True, None, "Ridge"]
         failed = app.validate_training_request("older", *args, self.table(alpha="-1"))
-        passed = app.validate_training_request("latest", *args, self.table(alpha=".5"))
+        passed = app.validate_training_request("latest", *args, self.table(alpha=".5"), confirm_selection_reporting=True)
         self.assertEqual((failed["request"], failed["valid"]), ("older", False))
         self.assertIn("alpha", failed["model_status"])
         self.assertIn("input-status-panel pass", failed["status"])
@@ -110,6 +111,7 @@ class HyperparameterTests(unittest.TestCase):
             result = app.validate_training_request(
                 "event", str(self.data), "y", "Name", "Regression", app.MODEL_SOURCE_PICKER,
                 True, True, True, None, "Ridge", self.table(alpha=".5"),
+                confirm_selection_reporting=True,
             )
         finally:
             LocalContext.in_event_listener.reset(token)
@@ -118,10 +120,11 @@ class HyperparameterTests(unittest.TestCase):
     def test_client_snapshot_preserves_overrides_and_uses_server_file_inputs(self):
         selection = ["y", "Name", "Regression", app.MODEL_SOURCE_PICKER,
                      True, True, True, "Ridge", {"headers": ["Parameter", "Your value (optional)", "Default if blank"],
-                                               "data": self.table(alpha=".5"), "metadata": None}]
+                                               "data": self.table(alpha=".5"), "metadata": None},
+                     self.version, json.dumps([self.version, 'Regression', 'Ridge'], separators=(',', ':')), False, True]
         result = app.validate_training_snapshot("snapshot", str(self.data), None, selection)
         self.assertTrue(result["valid"])
-        selection[-1]["data"] = self.table(alpha="-1")
+        selection[8]["data"] = self.table(alpha="-1")
         self.assertFalse(app.validate_training_snapshot("changed", str(self.data), None, selection)["valid"])
 
     def test_captured_selections_must_still_use_supported_problem_types_and_sources(self):
@@ -138,7 +141,8 @@ class HyperparameterTests(unittest.TestCase):
         with patch.object(app.BACKENDS, "prepare") as backend, patch.object(app.subprocess, "Popen") as process:
             output = list(app.run_evaluate(str(self.data), "y", "Name", "Regression", True,
                                           True, True, app.MODEL_SOURCE_PICKER, "Ridge",
-                                          self.table(alpha="-1"), None, None, self.version))
+                                          self.table(alpha="-1"), None, None, self.version,
+                                          confirm_selection_reporting=True))
             self.assertIn("Invalid hyperparameters", str(output))
             backend.assert_not_called()
             process.assert_not_called()
