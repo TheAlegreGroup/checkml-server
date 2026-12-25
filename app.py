@@ -3294,6 +3294,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         gr.HTML(
             '<div class="space-topbar">'
             '<span class="space-topbar-brand">The Alegre Group · CheckML</span>'
+            '<span class="space-topbar-divider" aria-hidden="true"></span>'
             '<a class="header-documentation-link" '
             'href="https://robert.readthedocs.io/en/latest/CheckML/score.html" '
             'target="_blank" rel="noopener noreferrer" '
