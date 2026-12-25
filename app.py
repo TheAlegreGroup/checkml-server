@@ -959,8 +959,10 @@ def _selection_reporting_checkbox() -> gr.Checkbox:
 
 def _user_split_controls(dataframe: pd.DataFrame | None = None) -> tuple[str, gr.Checkbox]:
     has_user_split = dataframe is not None and _set_column(dataframe) is not None
+    # Keep the input mounted across clear/reupload; the marker controls its CSS
+    # visibility. Gradio can lose the input when toggling its mounted state.
     checkbox = gr.Checkbox(
-        value=False, visible=has_user_split, interactive=has_user_split,
+        value=False, visible=True, interactive=True,
         label="I understand that I am providing user-defined data splits and no CheckML scores will be provided.",
         elem_id="user-split-confirmation", elem_classes="dataset-check-confirmation",
     )

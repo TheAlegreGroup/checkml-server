@@ -167,15 +167,15 @@ class EvaluationSetupTests(unittest.TestCase):
         self.assertIn("Upload the model hyperparameters CSV", result["model_status"])
         self.assertFalse(result["valid"])
 
-    def test_user_split_confirmation_is_hidden_until_a_set_column_is_uploaded(self):
+    def test_user_split_confirmation_stays_mounted_without_a_set_marker(self):
         initial = next(component["props"] for component in app.demo.config["components"]
                        if component["props"].get("elem_id") == "user-split-confirmation")
-        self.assertFalse(initial["visible"])
-        self.assertFalse(initial["interactive"])
+        self.assertTrue(initial["visible"])
+        self.assertTrue(initial["interactive"])
         uploaded = app.inspect_training_csv(str(self.path))
         self.assertEqual(uploaded[14], "")
-        self.assertFalse(uploaded[15].visible)
-        self.assertFalse(uploaded[15].interactive)
+        self.assertTrue(uploaded[15].visible)
+        self.assertTrue(uploaded[15].interactive)
         self.assertFalse(uploaded[15].value)
         _, button = self.validate()
         self.assertTrue(button.interactive)
@@ -203,8 +203,8 @@ class EvaluationSetupTests(unittest.TestCase):
         cleared = app.reset_training_csv()
         self.assertEqual(cleared[14], "")
         self.assertFalse(cleared[15].value)
-        self.assertFalse(cleared[15].visible)
-        self.assertFalse(cleared[15].interactive)
+        self.assertTrue(cleared[15].visible)
+        self.assertTrue(cleared[15].interactive)
 
     def test_direct_evaluation_cannot_bypass_user_split_confirmation_or_test_rows(self):
         self.data["Set"] = ["Training"] * 29 + ["Test"] * 8

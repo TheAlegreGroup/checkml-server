@@ -334,6 +334,10 @@ class EvaluationResultsBrowserTests(BrowserCase):
         if classification:
             expect(self.page.locator("#model-source input")).to_have_value("Pick a scikit-learn model")
         self.confirm_scope()
+        if partition:
+            split_confirmation = self.page.locator('#user-split-confirmation input[type="checkbox"]')
+            expect(split_confirmation).to_be_visible(timeout=60_000)
+            split_confirmation.check()
         if classification:
             self.select("sklearn-estimator", "LogisticRegression")
         expect(self.page.locator("#run-button")).to_be_enabled()
