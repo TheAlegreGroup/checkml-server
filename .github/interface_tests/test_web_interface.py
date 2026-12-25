@@ -459,14 +459,14 @@ class InterfaceTests(BrowserCase):
 
     def test_key_elements_navigation_and_responsive_layout(self):
         docs = self.page.get_by_role("link", name="Documentation", exact=True)
-        expect(docs).to_have_attribute("href", "https://robert.readthedocs.io/en/latest/CheckML/score.html")
+        expect(docs).to_have_attribute("href", "https://checkml.readthedocs.io/en/latest/CheckML/score.html")
         self.assertTrue(docs.locator("img").evaluate("e => e.complete && e.naturalWidth > 0"))
         expect(self.page.locator(".brand-logo img")).to_be_visible()
         expect(self.page.locator("#checkml-version input")).to_have_value(VERSIONS[0])
         for label in ("Windows (.exe)", "macOS (.dmg)", "Linux (.deb)"):
             expect(self.page.locator(".desktop-download-actions").locator("a, button").filter(has_text=label)).to_be_visible()
         expect(self.page.locator(".desktop-python-instructions a")).to_have_attribute(
-            "href", "https://robert.readthedocs.io/en/latest/CheckML/checkml_evaluation.html"
+            "href", "https://checkml.readthedocs.io/en/latest/CheckML/checkml_evaluation.html"
         )
         expect(self.page.locator("#dataset-upload")).to_be_visible()
         expect(self.page.locator("#dataset-preview")).to_be_hidden()
@@ -741,7 +741,7 @@ class InterfaceTests(BrowserCase):
         reporting_instruction = self.page.locator('#selection-reporting-confirmation strong')
         bold_phrases = ["Word report", "include its sections in any publication's Supporting Information"]
         expect(reporting_instruction).to_have_text(bold_phrases)
-        leakage_url = "https://robert.readthedocs.io/en/latest/CheckML/checkml_data_leakage.html"
+        leakage_url = "https://checkml.readthedocs.io/en/latest/CheckML/checkml_data_leakage.html"
         guidance = self.page.locator('#selection-reporting-confirmation').get_by_role('link', name='more information here', exact=True)
         expect(guidance).to_have_attribute('href', leakage_url)
         expect(guidance).to_have_attribute('target', '_blank')

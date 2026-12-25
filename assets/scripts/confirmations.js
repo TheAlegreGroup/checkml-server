@@ -59,7 +59,7 @@
     }
     const link = document.createElement("a");
     link.dataset.checkmlLeakagePart = "";
-    link.href = "https://robert.readthedocs.io/en/latest/CheckML/checkml_data_leakage.html";
+    link.href = "https://checkml.readthedocs.io/en/latest/CheckML/checkml_data_leakage.html";
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     link.title = "Feature selection and data leakage (opens in a new tab)";

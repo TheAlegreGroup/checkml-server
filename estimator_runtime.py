@@ -113,7 +113,8 @@ class RemoteCatalog:
         clean_env.pop("PYTHONPATH", None)
         clean_env["PYTHONUTF8"] = "1"
         self._process = subprocess.Popen(
-            [str(backend.python_executable), "-u", str(Path(__file__).resolve()), "--probe", backend.id],
+            [str(backend.python_executable), "-u", str(Path(__file__).resolve()), "--probe", backend.id,
+             getattr(backend, "package", "robert")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             text=True, encoding="utf-8", env=clean_env,
         )
@@ -234,10 +235,11 @@ class EstimatorRuntimes:
                     future.result().close()
 
 
-def _probe(expected_version: str) -> None:
+def _probe(expected_version: str, package: str = "robert") -> None:
     try:
-        from backend_versions import _installed_robert_version
-        if _installed_robert_version() != expected_version:
+        from backend_versions import _installed_robert_version, _installed_checkml_version
+        readers = {"robert": _installed_robert_version, "checkml": _installed_checkml_version}
+        if package not in readers or readers[package]() != expected_version:
             raise ValueError("The installed CheckML runtime does not match the selected release.")
         catalog = LocalCatalog()
         print(json.dumps({"sklearn_version": catalog.sklearn_version, "models": catalog.models}), flush=True)
@@ -256,5 +258,5 @@ def _probe(expected_version: str) -> None:
         print(json.dumps(response), flush=True)
 
 
-if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--probe":
-    _probe(sys.argv[2])
+if __name__ == "__main__" and len(sys.argv) in (3, 4) and sys.argv[1] == "--probe":
+    _probe(sys.argv[2], sys.argv[3] if len(sys.argv) == 4 else "robert")

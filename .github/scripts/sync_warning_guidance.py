@@ -8,7 +8,7 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 DESTINATION = ROOT / "assets/warning_guidance.json"
-SOURCE_URL = "https://robert.readthedocs.io/en/latest/CheckML/score.html#list-of-warnings"
+SOURCE_URL = "https://checkml.readthedocs.io/en/latest/CheckML/score.html#list-of-warnings"
 HEADERS = ["Warning as printed in the PDF", "Problem type",
            "Explanation, trigger, and implications", "Suggested actions"]
 
@@ -68,7 +68,7 @@ def export_guidance(source: str) -> dict:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=ROOT.parent / "robert/docs/CheckML/score.rst")
+    parser.add_argument("--source", type=Path, required=True, help="Path to CheckML's docs/CheckML/score.rst")
     parser.add_argument("--check", action="store_true", help="Fail if the exported guidance needs updating")
     args = parser.parse_args()
     payload = export_guidance(args.source.read_text(encoding="utf-8"))

@@ -220,6 +220,8 @@ class EvaluationCancellationTests(unittest.TestCase):
         self.assert_no_workers(process, pids)
 
     def test_successful_worker_exports_the_evaluated_input_snapshot(self):
+        from estimator_runtime import local_catalog
+        self.enterContext(patch.object(app.ESTIMATOR_RUNTIMES, "ready", return_value=local_catalog()))
         self.backend.id = "2.2.0"
         self.backend.describe = lambda: "CheckML 2.2.0"
         params = self.root / "parameters.csv"
@@ -240,7 +242,7 @@ class EvaluationCancellationTests(unittest.TestCase):
             with self.subTest(source=source), patch.object(app.subprocess, "Popen", finish_worker), patch.object(app.PREVIEW_ASSETS, "pdf_pages") as preview:
                 result = list(app.run_evaluate(str(self.source), "Target_values", "Name", "Regression", False,
                                              True, True, source, model, table, filename, None,
-                                             "2.2.0", request=self.request))[-1]
+                                             "2.2.0", request=self.request, confirm_selection_reporting=True))[-1]
                 self.assertIsNotNone(result[4], result[0])
                 self.assertIsNone(result[3])
                 self.assertIn("Evaluation incomplete", result[0])

@@ -71,8 +71,8 @@ class EvaluationResultsBrowserTests(BrowserCase):
         self.result_help_sample()
         expect(self.page.locator(".improvement-intro").get_by_role("link")).to_have_count(0)
         expect(self.page.locator(".improvement-intro")).to_contain_text("using the suggested actions")
-        destination = "https://robert.readthedocs.io/en/latest/CheckML/score.html"
-        self.context.route("https://robert.readthedocs.io/**", lambda route: route.fulfill(
+        destination = "https://checkml.readthedocs.io/en/latest/CheckML/score.html"
+        self.context.route("https://checkml.readthedocs.io/**", lambda route: route.fulfill(
             status=200, content_type="text/html", body="<title>Documentation destination</title>"))
         disclosures = (
             (".diagnostic-help", "Explanation and legend", "Effect of holding out 20%", "cv-test-split-diagnostic"),
@@ -112,7 +112,7 @@ class EvaluationResultsBrowserTests(BrowserCase):
             self.assertIn("Click to collapse", summary.locator("span").evaluate("span => getComputedStyle(span, '::after').content"))
             link = body.get_by_role("link").last
             expected_url = (destination + "#" + anchor if anchor else
-                            "https://robert.readthedocs.io/en/latest/CheckML/checkml_improve.html")
+                            "https://checkml.readthedocs.io/en/latest/CheckML/checkml_improve.html")
             expect(link).to_have_attribute("href", expected_url)
             expect(link).to_have_attribute("target", "_blank")
             self.assertTrue({"noopener", "noreferrer"} <= set(link.get_attribute("rel").split()))

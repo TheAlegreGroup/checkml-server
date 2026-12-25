@@ -160,7 +160,7 @@ class InputSecurityTests(unittest.TestCase):
         self.params.write_text("param,value\nmodel,Ridge\nmodel,MVL\n")
         with patch.object(app.BACKENDS, "get") as backend, patch.object(app.subprocess, "Popen") as process:
             output = list(app.run_evaluate(str(self.data), "Target_values", "Name", "Regression", True,
-                                          True, True, app.MODEL_SOURCE_CSV, None, None, str(self.params), None, "2.2.3"))
+                                          True, True, app.MODEL_SOURCE_CSV, None, None, str(self.params), None, "2.2.3", confirm_selection_reporting=True))
             self.assertIn("Duplicate", str(output))
             backend.assert_not_called()
             process.assert_not_called()
@@ -169,12 +169,12 @@ class InputSecurityTests(unittest.TestCase):
         self.params.write_text("param,value\nmodel,Ridge\nmodel,MVL\n")
         args = [str(self.data), "Target_values", "Name", "Regression", app.MODEL_SOURCE_CSV, True, True, True, str(self.params)]
         version = next(version.id for version in app.BACKENDS.versions.values() if version.builtin)
-        status, button = app.validate_training_selection(*args, checkml_version=version)
+        status, button = app.validate_training_selection(*args, checkml_version=version, confirm_selection_reporting=True)
         self.assertIn("Duplicate", status)
         self.assertIn('input-status-panel fail', status)
         self.assertFalse(button.interactive)
         self.params.write_text("param,value\nmodel,Ridge\nalpha,1\n")
-        status, button = app.validate_training_selection(*args, checkml_version=version)
+        status, button = app.validate_training_selection(*args, checkml_version=version, confirm_selection_reporting=True)
         self.assertIn('input-status-panel pass', status)
         self.assertTrue(button.interactive)
 

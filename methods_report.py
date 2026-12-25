@@ -1,7 +1,8 @@
 """Editable supporting-information methods; never recompute assessment scores.
 
-The web server vendors this module for published backends predating Word output.
-Keep its compatibility copy (methods_report.py) in sync when changing this file.
+Compatibility renderer for legacy ROBERT-only backends predating Word output.
+The independent CheckML package owns current rendering. Preserve historical
+backend version labels here when porting formatting improvements.
 """
 
 from __future__ import annotations

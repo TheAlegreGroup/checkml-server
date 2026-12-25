@@ -13,10 +13,14 @@ from playwright.sync_api import expect, sync_playwright
 from browser_diagnostics import is_deferred_resize_notification
 
 ROOT = Path(__file__).resolve().parents[2]
+REGISTRY = json.loads((ROOT / "checkml_versions.json").read_text())
 VERSIONS = sorted(
-    [entry["id"] for entry in json.loads((ROOT / "checkml_versions.json").read_text())["versions"]],
+    [entry["id"] for entry in REGISTRY["versions"]],
     key=lambda value: tuple(map(int, value.split("."))), reverse=True,
 )
+if REGISTRY.get("default") in VERSIONS:
+    VERSIONS.remove(REGISTRY["default"])
+    VERSIONS.insert(0, REGISTRY["default"])
 
 
 def observe_log_polls(page):

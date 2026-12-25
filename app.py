@@ -1,4 +1,4 @@
-"""Minimal ROBERT web interface for Hugging Face Spaces."""
+"""CheckML web interface with isolated current and legacy scientific runtimes."""
 
 from __future__ import annotations
 
@@ -241,13 +241,16 @@ _pdf_runtime.render_probe()
 import numpy as np
 import pandas as pd
 
-# CheckML was renamed from ROBERT in current development builds. Support both
-# module names so the instrumentation always patches the package that is
-# actually launched by the Space.
-try:
+# The selected release declares its distribution. Preserve legacy workers while
+# instrumenting the independent CheckML renderer for CheckML 1.0 onward.
+_backend_module = os.environ.get("CHECKML_BACKEND_MODULE", "")
+if _backend_module:
+    robert_utils = importlib.import_module("robert.utils")
+else:
+  try:
     robert_utils = importlib.import_module("CheckML.utils")
     _backend_module = "CheckML"
-except ModuleNotFoundError:
+  except ModuleNotFoundError:
     robert_utils = importlib.import_module("robert.utils")
     _backend_module = "robert"
 
@@ -1418,14 +1421,15 @@ def _build_command(
     problem_type: str,
     model_params_name: str | None = None,
     model_file_name: str | None = None,
+    package: str = "robert",
 ) -> list[str]:
-    """Build the CHECKML command used by the current ROBERT interface."""
+    """Build the command for the selected independent or legacy backend."""
     command = [
         sys.executable,
         "-u",
         "-m",
-        "robert",
-        "--checkml",
+        package,
+        *(["--checkml"] if package == "robert" else []),
         "--csv_name",
         csv_name,
         "--y",
@@ -1849,7 +1853,7 @@ def _warning_cards(items: list[tuple[str, str]], empty_text: str) -> str:
     return "".join(cards)
 
 
-SCORE_DOCS_URL = "https://robert.readthedocs.io/en/latest/CheckML/score.html"
+SCORE_DOCS_URL = "https://checkml.readthedocs.io/en/latest/CheckML/score.html"
 
 
 def _docs_link(anchor: str, text: str) -> str:
@@ -2275,7 +2279,7 @@ def _diagnostic_dashboard(
             'or a larger descriptor pool for automatic curation and feature selection. '
             'Higher scores are not guaranteed, but the minimal effort involved '
             'often makes it worth a try. '
-            '<a href="https://robert.readthedocs.io/en/latest/CheckML/checkml_improve.html" '
+            '<a href="https://checkml.readthedocs.io/en/latest/CheckML/checkml_improve.html" '
             'target="_blank" rel="noopener noreferrer">Install and run ROBERT</a>'
             '.</p></div></details></section>'
             '</section>'
@@ -2944,6 +2948,7 @@ def _evaluate_model(
             problem_type,
             model_params_name,
             model_file_name,
+            package=getattr(backend, "package", "robert"),
         )
         runner_path = JOB_ROOT / f"{run_directory.name}_robert_runner.py"
         runner_path.write_text(ROBERT_CAPTURE_RUNNER, encoding="utf-8")
@@ -2959,6 +2964,7 @@ def _evaluate_model(
         environment.update(
             {
                 "CHECKML_REQUESTED_TYPE": "clas" if problem_type == "Classification" else "reg",
+                "CHECKML_BACKEND_MODULE": getattr(backend, "package", "robert"),
                 "CHECKML_SECURITY_HELPER": str(APP_ROOT / "input_security.py"),
                 "CHECKML_PDF_HELPER": str(APP_ROOT / "pdf_runtime.py"),
                 "CHECKML_TRUSTED_MODEL_UPLOAD": "1" if model_source == MODEL_SOURCE_FILE and ALLOW_PICKLE_MODELS else "0",
@@ -3361,7 +3367,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             '<span class="space-topbar-brand">The Alegre Group · CheckML</span>'
             '<span class="space-topbar-divider" aria-hidden="true"></span>'
             '<a class="header-documentation-link" '
-            'href="https://robert.readthedocs.io/en/latest/CheckML/score.html" '
+            'href="https://checkml.readthedocs.io/en/latest/CheckML/score.html" '
             'target="_blank" rel="noopener noreferrer" '
             'title="CheckML documentation on Read the Docs">'
             f'<img src="data:image/svg+xml;base64,{READTHEDOCS_ICON_DATA}" '
@@ -3419,7 +3425,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
             gr.HTML(
                 '<div class="desktop-python-instructions"><p>'
                 '<strong>For Python or command line offline execution,</strong> '
-                '<a href="https://robert.readthedocs.io/en/latest/CheckML/checkml_evaluation.html" '
+                '<a href="https://checkml.readthedocs.io/en/latest/CheckML/checkml_evaluation.html" '
                 'target="_blank" rel="noopener noreferrer">follow these instructions.</a>'
                 '</p></div>',
                 container=False,
@@ -3467,7 +3473,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                         gr.HTML(
                             '<ul class="dataset-info-list">'
                             '<li>New to CheckML? <a '
-                            'href="https://robert.readthedocs.io/en/latest/CheckML/checkml_database.html" '
+                            'href="https://checkml.readthedocs.io/en/latest/CheckML/checkml_database.html" '
                             'target="_blank" rel="noopener noreferrer">Follow the step-by-step '
                             'guide to prepare a database.</a></li>'
                             f'<li>The online version accepts up to {MAX_ROWS:,} entries and '
@@ -3548,7 +3554,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             "a held-out test set, and 5-fold cross-validation repeated 10 times "
                             "to evaluate the dataset. It does not curate or optimize the model.\n\n"
                             "<div class=\"checkml-help-link\">New to CheckML? "
-                            "<a href=\"https://robert.readthedocs.io/en/latest/CheckML/checkml_evaluation.html\" "
+                            "<a href=\"https://checkml.readthedocs.io/en/latest/CheckML/checkml_evaluation.html\" "
                             "target=\"_blank\" rel=\"noopener noreferrer\">Perform a CheckML evaluation</a>."
                             "</div>"
                         )
@@ -3654,7 +3660,7 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                             "under `Default if blank`. Parameter names and defaults are read-only. For a "
                             f"hyperparameters CSV (up to {PARAMETER_UPLOAD_MB} MB), use columns `param,value` and include "
                             "a row such as `model,RandomForestRegressor`. "
-                            '<a href="https://robert.readthedocs.io/en/latest/CheckML/checkml_web.html" '
+                            '<a href="https://checkml.readthedocs.io/en/latest/CheckML/checkml_web.html" '
                             'target="_blank" rel="noopener noreferrer">Learn how to create a '
                             'hyperparameters CSV</a>. Saved pickle/joblib '
                             "uploads are disabled by default on public Spaces because loading "

@@ -83,7 +83,11 @@ jobs:
           xargs -r -a packages.txt sudo apt-get install --yes --no-install-recommends
 
       - name: Install the real application dependencies
-        run: python runtime_config.py --install
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python .github/scripts/bootstrap_split.py
+          fi
+          python runtime_config.py --install
 
       - name: Install Python coverage measurement
         run: python -m pip install -r .github/requirements-coverage.txt
@@ -196,6 +200,9 @@ jobs:
       - name: Install the real application and browser-test dependencies
         id: interface_dependencies
         run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python .github/scripts/bootstrap_split.py
+          fi
           python runtime_config.py --install
           python -m pip install -r .github/requirements-interface.txt
           python -m playwright install --with-deps ${{ matrix.browsers }}

@@ -199,7 +199,7 @@ print('Concurrent cold-start requests passed')
         path = self.root / "invalid.csv"
         invalid.to_csv(path, index=False)
         status, button = app.validate_training_selection(str(path), "Target_values", "Name", "Regression",
-                                                         app.MODEL_SOURCE_DEFAULT, True, True, True)
+                                                         app.MODEL_SOURCE_DEFAULT, True, True, True, confirm_selection_reporting=True)
         self.assertIn('input-status-panel fail', status)
         self.assertNotIn('input-status-panel pass', status)
         self.assertFalse(button.interactive)
@@ -207,7 +207,7 @@ print('Concurrent cold-start requests passed')
         jobs.mkdir()
         with patch.object(app, "JOB_ROOT", jobs), patch.object(app.subprocess, "Popen") as launch, patch.object(app.BACKENDS, "get") as backend:
             result = list(app.run_evaluate(str(path), "Target_values", "Name", "Regression", True, True, True,
-                                          app.MODEL_SOURCE_DEFAULT, None, None, None, None))[-1]
+                                          app.MODEL_SOURCE_DEFAULT, None, None, None, None, confirm_selection_reporting=True))[-1]
         self.assertIn("CSV failed the input checks", result[0])
         launch.assert_not_called()
         backend.assert_not_called()
@@ -235,7 +235,7 @@ print('Concurrent cold-start requests passed')
         app.inspect_training_csv(str(path))
         self.assertIn('input-status-panel fail', app.validate_training_selection(
             str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
-        )[0])
+         confirm_selection_reporting=True)[0])
         data.loc[1, "Name"] = "sample_1"
         data.to_csv(path, index=False)
         uploaded = app.inspect_training_csv(str(path))
@@ -243,7 +243,7 @@ print('Concurrent cold-start requests passed')
         self.assertIsNone(uploaded[2].value)
         self.assertIn('input-status-panel pass', app.validate_training_selection(
             str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
-        )[0])
+         confirm_selection_reporting=True)[0])
 
     def test_upload_requires_explicit_roles_even_for_familiar_headers(self):
         for headers in (("Name", "Target_values"), ("code_name", "y"),
@@ -268,7 +268,7 @@ print('Concurrent cold-start requests passed')
                     status, button = app.validate_training_selection(
                         str(path), chosen_target, chosen_names, "Regression", app.MODEL_SOURCE_DEFAULT,
                         True, True, True,
-                    )
+                     confirm_selection_reporting=True)
                     self.assertEqual(button.interactive, enabled)
                     if not chosen_target or not chosen_names:
                         self.assertIn('input-status-panel info', status)
@@ -284,7 +284,7 @@ print('Concurrent cold-start requests passed')
         _, button = app.validate_training_selection(
             str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
             True, True, True,
-        )
+         confirm_selection_reporting=True)
         self.assertTrue(button.interactive)
         wide = pd.DataFrame({"Name": data["Name"], "Target_values": data["Target_values"],
                              **{f"x{i}": data["x1"] for i in range(app.MAX_DESCRIPTORS)}})
@@ -295,7 +295,7 @@ print('Concurrent cold-start requests passed')
         _, button = app.validate_training_selection(
             str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
             True, True, True, confirm_user_split=True,
-        )
+         confirm_selection_reporting=True)
         self.assertTrue(button.interactive)
         wide = wide.drop(columns="Set")
         wide["extra_descriptor"] = data["x1"]
@@ -303,7 +303,7 @@ print('Concurrent cold-start requests passed')
         status, button = app.validate_training_selection(
             str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
             True, True, True,
-        )
+         confirm_selection_reporting=True)
         self.assertIn("301 descriptors", status)
         self.assertFalse(button.interactive)
 
@@ -315,7 +315,7 @@ print('Concurrent cold-start requests passed')
         status, button = app.validate_training_selection(
             str(path), "Target_values", "Name", "Regression", app.MODEL_SOURCE_DEFAULT,
             True, True, True,
-        )
+         confirm_selection_reporting=True)
         self.assertIn("Descriptor columns containing text", status)
         self.assertIn("SMILES", status)
         self.assertFalse(button.interactive)

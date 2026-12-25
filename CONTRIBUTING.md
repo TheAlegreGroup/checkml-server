@@ -112,12 +112,12 @@ stays above the images at desktop, tablet and phone widths.
 ### Warning explanations and actions
 
 The warning names and guidance come from the **List of warnings** tables in
-ROBERT's `docs/CheckML/score.rst`. After editing those tables, export the server's
-local copy (the default source is the adjacent `robert` checkout):
+CheckML's `docs/CheckML/score.rst`. After editing those tables, export the server's
+local copy, providing the path to your CheckML package checkout:
 
 ```shell
-python .github/scripts/sync_warning_guidance.py
-python .github/scripts/sync_warning_guidance.py --check
+python .github/scripts/sync_warning_guidance.py --source /path/to/checkml/docs/CheckML/score.rst
+python .github/scripts/sync_warning_guidance.py --source /path/to/checkml/docs/CheckML/score.rst --check
 ```
 
 Use `--source path/to/score.rst` for a different checkout. Commit the generated
@@ -162,9 +162,10 @@ renders results. Shared responsibilities already live in smaller modules:
 - `job_control.py`, `evaluation_state.py` and `result_provenance.py`: session-owned
   cancellation, input revisions and evaluation metadata.
 - `preview_assets.py`: lazy PDF previews with access and expiry checks.
-- `methods_report.py`: compatibility copy of ROBERT's
-  `robert/_internal/checkml_methods.py`, used to create Word methods for published
-  backends that do not yet emit them. Keep these sources synchronized. Preserve
+- `methods_report.py`: compatibility renderer for legacy ROBERT-only
+  backends that do not yet emit Word files. Current rendering belongs to
+  `src/checkml/methods_report.py` in the independent package. Keep legacy version
+  labels distinct when porting formatting improvements. Preserve
   native backend DOCX files when present, and copy scores from captured backend
   output rather than recalculating them. Upstream feature-selection history must
   remain an author-completed disclosure unless matching provenance is available.
@@ -682,3 +683,20 @@ downloads for seven days. Full traces are saved only for failed tests to limit
 artifact sizes. Open a trace with `python -m playwright show-trace`.
 Fixtures contain synthetic data only. The runner uses a fresh temporary server
 directory and stops its own server/evaluation processes after the tests.
+
+
+### Independent CheckML 1.0 migration
+
+The default worker is `checkml==1.0`, backed by `robert==2.4.0`; older registry
+entries retain their original ROBERT distributions. The registry declares the
+distribution and an explicit default so legacy 2.x backend labels do not outrank
+the independent 1.0 release. Each distribution/version has its own environment.
+
+The capture runner and estimator probe use the selected distribution's identity
+and renderer. Current workers produce native DOCX files; `methods_report.py`
+remains a compatibility renderer for legacy versions. Current documentation is
+at https://checkml.readthedocs.io/.
+
+PR CI can bootstrap the coordinated source branches while the first release is
+unpublished; production `requirements.txt` never uses that fallback. Publish
+ROBERT 2.4.0, then CheckML 1.0, before merging/deploying this server update.

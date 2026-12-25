@@ -17,20 +17,20 @@ short_description: Check the reliability and weaknesses of chemical ML models
 
 [![GitHub Actions](https://img.shields.io/github/actions/workflow/status/TheAlegreGroup/checkml-server/deploy-huggingface.yml?branch=main&label=GitHub%20Actions&logo=githubactions)](https://github.com/TheAlegreGroup/checkml-server/actions/workflows/deploy-huggingface.yml)
 [![Codecov](https://img.shields.io/codecov/c/github/TheAlegreGroup/checkml-server/main?label=Codecov&logo=codecov)](https://codecov.io/gh/TheAlegreGroup/checkml-server)
-[![Read the Docs](https://img.shields.io/readthedocs/robert?label=Read%20the%20Docs&logo=readthedocs)](https://robert.readthedocs.io/en/latest/CheckML/score.html)
+[![Read the Docs](https://img.shields.io/readthedocs/checkml?label=Read%20the%20Docs&logo=readthedocs)](https://checkml.readthedocs.io/en/latest/CheckML/score.html)
 [![CheckML version](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2FTheAlegreGroup%2Fcheckml-server%2Fmain%2Fcheckml_versions.json&query=%24.versions%5B-1%3A%5D.id&label=CheckML&prefix=v&color=blue)](checkml_versions.json)
 
 This repository contains the interface for the
 [CheckML web server](https://www.checkml.org).
 
-CheckML is a module of [ROBERT](https://github.com/TheAlegreGroup/robert).
+CheckML is an independent [Python package](https://github.com/TheAlegreGroup/checkml), using ROBERT as its numerical backend.
 Please submit changes to CheckML's core code, evaluation methods, and protocols
-to the ROBERT repository.
+to the CheckML package repository; shared numerical changes belong in ROBERT.
 
 ## Terminal and Python use
 
-The current Python distribution is `robert`; installing the updated package
-provides both terminal commands. Activate its environment, then run:
+Install `checkml` for evaluation and `robert[full]` for model training.
+Activate the corresponding environment, then run:
 
 ```shell
 robert --help
@@ -46,11 +46,11 @@ For source installations, run `python -m pip install -e .` in the ROBERT checkou
 to regenerate its commands.
 
 In scripts or Jupyter, use `from robert import RobertModel` to train/predict, or
-`from robert.checkml import checkml` and call
+`from checkml import checkml` and call
 `checkml(csv_name="final_descriptors.csv", names="Name", y="Target_values")`.
 See the [CLI guide](https://robert.readthedocs.io/en/latest/Install/command_line.html),
 [ROBERT API](https://robert.readthedocs.io/en/latest/API/robert.api.html) and
-[CheckML Python guide](https://robert.readthedocs.io/en/latest/CheckML/checkml_python.html).
+[CheckML Python guide](https://checkml.readthedocs.io/en/latest/CheckML/checkml_python.html).
 
 ## Evaluation reports
 
