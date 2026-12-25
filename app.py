@@ -5012,11 +5012,13 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
                  sklearn_model, model_parameter_table, model_params_file, model_file, model_catalog_key, run_button],
         js=SCRIPTS["start-model-settings"], queue=False, trigger_mode="multiple",
     )
-    catalog_event = model_catalog_request.change(
+    model_catalog_request.change(
         fn=load_model_settings_event, inputs=model_catalog_selection, outputs=model_catalog_result,
         queue=False, trigger_mode="multiple", show_progress="hidden", api_visibility="private",
     )
-    catalog_event.then(
+    # Capture each response as its result component changes. A chained callback
+    # can read an older response that completed later and replaced that value.
+    model_catalog_result.change(
         fn=None, inputs=[model_catalog_result, model_catalog_request],
         outputs=[model_settings_status, sklearn_model, model_parameter_table, model_catalog_key],
         js=SCRIPTS["publish-model-settings"], queue=False, trigger_mode="multiple",
@@ -5032,13 +5034,13 @@ with gr.Blocks(title=APP_TITLE, delete_cache=(CLEANUP_INTERVAL_SECONDS, JOB_TTL_
         outputs=[validation_snapshot, validation_request, file_status, run_button],
         js=SCRIPTS["start-input-validation"], queue=False, trigger_mode="multiple",
     )
-    validation_event = validation_request.change(
+    validation_request.change(
         fn=validate_training_snapshot,
         inputs=[validation_request, training_file, model_params_file, validation_snapshot], outputs=validation_result,
         queue=False, trigger_mode="multiple", show_progress="hidden",
         api_visibility="private",
     )
-    validation_event.then(
+    validation_result.change(
         fn=None, inputs=[validation_result, validation_request],
         outputs=[file_status, run_button], js=SCRIPTS["publish-input-validation"],
         queue=False, trigger_mode="multiple",

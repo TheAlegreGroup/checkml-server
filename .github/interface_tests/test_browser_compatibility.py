@@ -17,6 +17,7 @@ COMPATIBILITY_TESTS = [
         "test_csv_loading_metadata_confirmations_clear_and_reupload",
         "test_locked_steps_explain_upload_and_each_missing_confirmation",
         "test_confirmation_toggles_preserve_dataset_layout_while_validating",
+        "test_back_to_back_catalog_results_keep_the_latest_version_ready",
     )],
     *[f"test_evaluation_results_browser.EvaluationResultsBrowserTests.{name}" for name in (
         "test_result_disclosures_start_collapsed_support_keyboard_and_open_the_correct_documentation",
